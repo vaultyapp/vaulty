@@ -1,9 +1,10 @@
-VAULTY v1.4.1  (designed by SM)
+VAULTY v1.6  (designed by SM)
 Your life. One secure place.
 
 WHAT'S IN THIS FOLDER
   index.html            the whole app (works offline)
   jspdf.umd.min.js      makes the PDF summaries (jsPDF, MIT licence)
+  pdf.min.js, pdf.worker.min.js   read payslip PDFs on the phone (pdf.js, Apache-2.0)
   sw.js                 makes it work offline after the first open
   manifest.json         lets phones install it like an app
   icon-*.png            app icons
@@ -46,6 +47,11 @@ FINGERPRINT / FACE ID
   The PIN always keeps working. Needs a recent Android (Chrome, Google Password Manager)
   or iPhone (iOS 18 or later); on older phones Vaulty says it's not available.
 
+FAMILY PROFILES
+  Tap the round initials (top right on Home) -> Add family member. Each person's money, vault,
+  vehicles, health and house records are separate; one PIN opens the app for the whole family.
+  Family overview shows everyone's spending, dues and net worth together.
+
 IMPORTANT FOR EVERY USER
   - Data lives only on that phone, encrypted with the user's 6-digit PIN.
   - A forgotten PIN cannot be recovered by anyone. Only a backup file helps.
@@ -54,4 +60,4 @@ IMPORTANT FOR EVERY USER
   - Clearing browser/site data or uninstalling the app deletes the vault.
   - Saving a card's CVV is optional and at the user's own risk.
 
-Includes fflate 0.8.2 (MIT) for reading .xlsx files and jsPDF 4.2.1 (MIT) for PDF summaries.
+Includes fflate 0.8.2 (MIT) for .xlsx files, jsPDF 4.2.1 (MIT) for PDF summaries and pdf.js 6.4.299 (Apache-2.0) for reading payslips.

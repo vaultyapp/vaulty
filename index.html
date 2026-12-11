@@ -226,7 +226,7 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 <script>'use strict';
 /* Vaulty — core: utilities, icons, encrypted storage, navigation, lock screen.
    Everything stays on this device. No network calls. designed by SM */
-const APP_VER = '1.4.1';
+const APP_VER = '1.6';
 let SWREG = null, NEWVER = '';
 
 /* ================= utilities ================= */
@@ -408,6 +408,8 @@ const IDB = {
 function blankDB(name) {
   return {
     v: 1, created: today(), profile: { name: name || '' }, cats: { exp: {}, inc: {} }, subs: {}, payModes: [], rules: {}, recurring: [], cardPays: [], assets: [], loans: [], nwHist: {},
+    health: { info: { blood: '', allergies: '', conditions: '', contact: '', contactPhone: '', doctor: '', doctorPhone: '', notes: '' }, vitals: [], meds: [], tests: [], visits: [], policies: [], vacc: [] },
+    homes: [], utils: [], repairs: [], appliances: [], payslips: [], payCodes: {},
     settings: { autolock: 2, budget: 0, catBudgets: {}, lastBackup: '' },
     tx: [], vehicles: [], fuel: [], service: [], passwords: [], cards: [], docs: [], notes: [], reminders: [],
   };
@@ -415,7 +417,16 @@ function blankDB(name) {
 
 let KEY = null;   // data key (AES-256), only in memory while unlocked
 let DEK_RAW = null; // raw bytes of the data key, kept while unlocked so it can be re-wrapped (PIN change, fingerprint)
-let S = null;     // decrypted data, only in memory while unlocked
+let S = null;     // the active family member's data, only in memory while unlocked
+let F = null;     // the whole family: { family:1, active, members:[{id,name,rel,color}], data:{id: db} }
+const MEM_COLORS = ['#3d9bff', '#ec4899', '#22c55e', '#f59e0b', '#a855f7', '#14b8a6', '#ef4444', '#6366f1'];
+function normDB(d) { const x = Object.assign(blankDB(''), d || {}); x.settings = Object.assign(blankDB('').settings, (d || {}).settings); x.health = Object.assign(blankDB('').health, (d || {}).health); x.health.info = Object.assign({}, blankDB('').health.info, ((d || {}).health || {}).info); return x; }
+function wrapFamily(db) { return { family: 1, active: 'me', members: [{ id: 'me', name: db.profile.name || 'Me', rel: 'self', color: MEM_COLORS[0] }], data: { me: db } }; }
+function toFamily(blob) {
+  if (blob && blob.family) { for (const k of Object.keys(blob.data)) blob.data[k] = normDB(blob.data[k]); if (!blob.data[blob.active]) blob.active = blob.members[0].id; return blob; }
+  return wrapFamily(normDB(blob));
+}
+const curMember = () => F && F.members.find(m => m.id === F.active);
 const importDEK = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 /* Data is encrypted with a random data key. That key is stored twice, each copy locked:
    once with a key made from the PIN, and (optionally) once with a key released by fingerprint/Face ID. */
@@ -427,12 +438,12 @@ const Store = {
     DEK_RAW = crypto.getRandomValues(new Uint8Array(32)); KEY = await importDEK(DEK_RAW);
     this.meta = { v: 2, salt, iter: KDF_ITER, check: await encJSON(kek, { ok: 'vaulty' }), wrap: await encBuf(kek, DEK_RAW), fails: 0, lockUntil: 0, created: Date.now() };
     await IDB.put('kv', 'meta', this.meta);
-    S = blankDB(name); await this.saveNow();
+    S = blankDB(name); F = wrapFamily(S); await this.saveNow();
   },
   async loadData() {
     const blob = await IDB.get('kv', 'data');
-    S = blob ? await decJSON(KEY, blob) : blankDB('');
-    S = Object.assign(blankDB(''), S); S.settings = Object.assign(blankDB('').settings, S.settings);
+    F = toFamily(blob ? await decJSON(KEY, blob) : blankDB(''));
+    S = F.data[F.active];
   },
   async unlock(pin) {
     const m = this.meta; const kek = await deriveKey(pin, m.salt, m.iter);
@@ -445,7 +456,7 @@ const Store = {
     const raw = crypto.getRandomValues(new Uint8Array(32)); const nk = await importDEK(raw);
     const puts = [];
     for (const id of await IDB.keys('files')) { const plain = await decBuf(KEY, await IDB.get('files', id)); puts.push(['files', id, await encBuf(nk, plain)]); }
-    puts.push(['kv', 'data', await encJSON(nk, S)]);
+    puts.push(['kv', 'data', await encJSON(nk, F)]);
     const meta = Object.assign({}, this.meta, { v: 2, wrap: await encBuf(kek, raw) }); puts.push(['kv', 'meta', meta]);
     await IDB.putMany(puts);   // one transaction: all or nothing
     this.meta = meta; DEK_RAW = raw; KEY = nk;
@@ -458,7 +469,7 @@ const Store = {
   },
   _t: null,
   save() { clearTimeout(this._t); this._t = setTimeout(() => this.saveNow(), 250); },
-  async saveNow() { clearTimeout(this._t); if (!KEY || !S) return; await IDB.put('kv', 'data', await encJSON(KEY, S)); },
+  async saveNow() { clearTimeout(this._t); if (!KEY || !F) return; await IDB.put('kv', 'data', await encJSON(KEY, F)); },
   async putFile(name, type, buf) {
     const id = 'f' + uid(); const meta = te.encode(JSON.stringify({ name, type }));
     const head = new Uint8Array(4); new DataView(head.buffer).setUint32(0, meta.length);
@@ -473,7 +484,7 @@ const Store = {
   },
   async delFile(id) { URLS.drop(id); await IDB.del('files', id); },
   async delFiles(ids) { for (const id of ids || []) await this.delFile(id); },
-  async wipe() { await IDB.clear('kv'); await IDB.clear('files'); KEY = null; DEK_RAW = null; S = null; this.meta = null; },
+  async wipe() { await IDB.clear('kv'); await IDB.clear('files'); KEY = null; DEK_RAW = null; S = null; F = null; this.meta = null; },
 };
 
 /* blob URL cache for decrypted files while unlocked */
@@ -577,7 +588,7 @@ const NAV = { tab: 'home', stack: [] };
 const TABS = {};   // tab name → () => html
 function renderMain() {
   const m = $('#main'); if (!m || !S) return;
-  m.innerHTML = TABS[NAV.tab]();
+  m.innerHTML = TABS[NAV.tab]().replace('<div class="screen">', '<div class="screen">' + memberStrip());
   $$('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === NAV.tab));
   const a = TABS[NAV.tab].after; a && a();
 }
@@ -593,7 +604,7 @@ window.addEventListener('popstate', () => { if (NAV.stack.length) { popLocal(); 
 function closeAll() { const n = NAV.stack.length; while (NAV.stack.length) popLocal(); if (n) history.go(-n); }
 function refresh() { renderMain(); NAV.stack.forEach((o, i) => { if (!o.view.form) drawOverlay(i); }); }
 ACT.back = () => pop();
-ACT.tab = d => { closeAll(); NAV.tab = d.t; renderMain(); window.scrollTo(0, 0); };
+ACT.tab = d => { closeAll(); if (d.t === 'vehicles' || d.t === 'house') { AS.view = d.t; NAV.tab = 'assets'; } else NAV.tab = d.t; renderMain(); window.scrollTo(0, 0); };
 function bar(title, right = '', sub = '') {
   return `<div class="topbar"><button class="iconbtn" data-a="back" aria-label="Back">${ic('back')}</button>
     <div style="flex:1;text-align:center"><h1 style="font-size:19px">${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
@@ -614,7 +625,7 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(() => { if (KEY && !PICKING && Date.now() - lastActive > (S?.settings.autolock || 2) * 60000) lockNow(); }, 10000);
 async function lockNow() {
-  await Store.saveNow(); KEY = null; DEK_RAW = null; S = null; URLS.clear();
+  await Store.saveNow(); KEY = null; DEK_RAW = null; S = null; F = null; URLS.clear();
   $$('.overlay,.modal-bg,.viewer').forEach(e => e.remove()); NAV.stack = []; NAV.tab = 'home';
   showLock();
 }
@@ -642,7 +653,7 @@ function bindKeypad(root, onDone, dotsSel = '.dots') {
 const DOTS = '<div class="dots">' + '<i></i>'.repeat(6) + '</div>';
 function shell() {
   return `<div id="main"></div><nav class="tabs"><div class="in">
-    ${[['home', 'home', 'Home'], ['money', 'chart', 'Money'], ['vehicles', 'car', 'Vehicles'], ['vault', 'lock', 'Vault'], ['reminders', 'bell', 'Reminders']]
+    ${[['home', 'home', 'Home'], ['money', 'chart', 'Money'], ['health', 'heart', 'Health'], ['assets', 'car', 'Assets'], ['vault', 'lock', 'Vault']]
       .map(([t, i, l]) => `<button data-a="tab" data-t="${t}">${ic(i)}<span>${l}</span></button>`).join('')}</div></nav>`;
 }
 function showLock() {
@@ -852,6 +863,8 @@ function allDue() {
     if (st && st.last && st.billed > 0 && st.toPay === 0) continue;   // already paid
     out.push({ key: 'cd' + c.id, title: `${c.bank || 'Card'} ••${last4(c.num)} bill due`, sub: (st && st.toPay ? inr(st.toPay) + ' to pay · ' : '') + fmtD(nd), date: nd, days: daysTo(nd), icon: 'card', color: '#ef4444', src: 'card', id: c.id, auto: 1 }); }
   for (const c of S.cards) { const e = cardExpDate(c.exp); if (e) out.push({ key: 'c' + c.id, title: `${c.bank || 'Card'} ••${last4(c.num)} expiry`, sub: 'Valid thru ' + c.exp, date: e, days: daysTo(e), icon: 'card', color: '#a855f7', src: 'card', id: c.id, auto: 1 }); }
+  if (typeof healthDue === 'function') out.push(...healthDue());
+  if (typeof houseDue === 'function') out.push(...houseDue());
   const sk = x => { const a = x.days ?? 1e5; const b = x.km !== null && x.km !== undefined ? x.km / 40 : 1e5; return Math.min(a, b); };
   return out.sort((a, b) => sk(a) - sk(b));
 }
@@ -869,6 +882,7 @@ ACT.openDue = d => {
   else if (d.src === 'veh') openVehicle(d.id);
   else if (d.src === 'doc') openDoc(d.id);
   else if (d.src === 'card') openCard(d.id);
+  else { const f = { hmed: 'editMed', htest: 'editTest', hvisit: 'editVisit', hpol: 'editPolicy', hvacc: 'editVacc', util: 'openUtil', appl: 'editAppl', prop: 'openHome' }[d.src]; if (f) ACT[f]({ id: d.id }); }
 };
 
 /* ---------- calendar (.ics) export ---------- */
@@ -993,10 +1007,11 @@ TABS.home = () => {
   const needBackup = (S.passwords.length + S.cards.length + S.docs.length + S.tx.length > 5) && (!S.settings.lastBackup || daysTo(S.settings.lastBackup) < -30);
   const overdue = allDue().filter(x => (x.days !== null && x.days < 0) || (x.km !== null && x.km !== undefined && x.km <= 0)).length;
   return `<div class="screen">
-    <div class="topbar">${LOGO(38)}<div style="flex:1"><div style="font-size:22px;font-weight:800">Vaulty</div><div class="sub" style="margin:0">Your life. One secure place.</div></div>
+    <div class="topbar">${LOGO(38)}<div style="flex:1"><div style="font-size:22px;font-weight:800">Vaulty</div></div>
       <button class="iconbtn" data-a="tab" data-t="reminders" aria-label="Reminders" style="position:relative">${ic('bell')}${overdue ? '<i style="position:absolute;top:8px;right:9px;width:8px;height:8px;border-radius:50%;background:#ef4444"></i>' : ''}</button>
-      <button class="avatar" data-a="settings" aria-label="Settings">${esc(ini)}</button></div>
-    <div class="hero"><h2>${greet}${S.profile.name ? ', ' + esc(S.profile.name.split(' ')[0]) : ''} 👋</h2><div class="muted">Organise. Track. Stay in control.</div></div>
+      <button class="iconbtn" data-a="settings" aria-label="Settings">${ic('gear')}</button>
+      <button data-a="profiles" aria-label="Profiles">${memAvatar(curMember())}</button></div>
+    <div class="hero"><h2>${F.active === 'me' || F.members.length < 2 ? `${greet}${S.profile.name ? ', ' + esc(S.profile.name.split(' ')[0]) : ''} 👋` : `${esc(curMember().name)}'s records`}</h2><div class="muted">Organise. Track. Stay in control.</div></div>
     ${NEWVER ? `<div class="banner info" data-a="updatePrompt" style="cursor:pointer">${ic('download')}<div style="flex:1"><b>Update available: v${esc(NEWVER)}.</b> Tap to update. Your data stays as it is.</div></div>` : ''}
     ${needBackup ? `<div class="banner">${ic('alert')}<div style="flex:1"><b>Time for a backup.</b> ${S.settings.lastBackup ? 'Last one was ' + fmtD(S.settings.lastBackup) + '.' : "You haven't made one yet."} If this phone is lost, a backup is the only way back.</div><button class="link" data-a="backup" style="color:var(--warn)">Back up</button></div>` : ''}
     <div class="card" data-a="tab" data-t="money" style="cursor:pointer">
@@ -1056,7 +1071,7 @@ function vsPrev(P = MS.P) {
   return `<span class="${down ? 'good' : 'bad'}">${down ? '↓' : '↑'} ${Math.abs(p).toFixed(1)}%</span> <span class="muted">vs ${esc(periodLabel(pp))}</span>`;
 }
 TABS.money = () => {
-  const views = { overview: 'Overview', tx: 'Transactions', budgets: 'Budgets', reports: 'Reports', networth: 'Net worth' };
+  const views = { overview: 'Overview', tx: 'Transactions', budgets: 'Budgets', reports: 'Reports', pay: 'Payslips', networth: 'Net worth' };
   return `<div class="screen">
     <div class="topbar">${LOGO(30)}<h1>Money</h1><button class="iconbtn" data-a="fromSMS" aria-label="Add from SMS">${ic('note')}</button><button class="fab" data-a="addTx" data-type="exp" aria-label="Add">${ic('plus')}</button></div>
     <div class="chips">${Object.entries(views).map(([k, l]) => `<button class="chip ${MS.view === k ? 'on' : ''}" data-a="mview" data-v="${k}">${l}</button>`).join('')}</div>
@@ -1064,10 +1079,10 @@ TABS.money = () => {
       <button data-a="pickPeriod" style="display:flex;align-items:center;gap:6px;font-weight:600">${ic('cal', 'sm')} ${esc(periodLabel(MS.P))} ${ic('chevd', 'sm')}</button>
       <button class="iconbtn" data-a="pshift" data-n="1" aria-label="Next">${ic('chev')}</button></div>
     ${MS.acct ? `<div class="chips" style="margin-top:-6px"><button class="chip on" data-a="clearAcct">${ic('wallet', 'sm')} ${esc(MS.acct)} ✕</button></div>` : ''}
-    ${{ overview: moneyOverview, tx: moneyTx, budgets: moneyBudgets, reports: moneyReports }[MS.view]()}`}
+    ${{ overview: moneyOverview, tx: moneyTx, budgets: moneyBudgets, reports: moneyReports, pay: moneyPay }[MS.view]()}`}
   </div>`;
 };
-ACT.mview = d => { MS.view = d.v; MS.limit = 120; renderMain(); };
+ACT.mview = d => { MS.view = d.v; MS.limit = 120; if (d.v === 'pay' && monthsSpan(MS.P) === 1) { const cm = curMonth(); MS.P = { from: shiftMonth(cm, -11) + '-01', to: monthEndOf(cm) }; } renderMain(); };
 ACT.pshift = d => { MS.P = shiftPeriod(MS.P, +d.n); MS.limit = 120; renderMain(); };
 ACT.clearAcct = () => { MS.acct = ''; renderMain(); };
 ACT.pickPeriod = () => {
@@ -2033,8 +2048,9 @@ function remForm(r, pre = {}) {
 /* ================= SETTINGS ================= */
 ACT.settings = () => push({
   html: () => `<div class="screen">${bar('Settings')}
-    <div class="card" style="display:flex;align-items:center;gap:14px"><div class="avatar" style="width:52px;height:52px;font-size:18px">${esc((S.profile.name || 'You').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</div>
-      <div style="flex:1"><b style="font-size:17px">${esc(S.profile.name || 'Your name')}</b><div class="small muted">Using Vaulty since ${fmtD(S.created)}</div></div><button class="iconbtn" data-a="setName">${ic('edit')}</button></div>
+    <div class="card" style="display:flex;align-items:center;gap:14px">${memAvatar(curMember(), 52)}
+      <div style="flex:1"><b style="font-size:17px">${esc(curMember().name)}</b><div class="small muted">${RELS[curMember().rel] || ''} · since ${fmtD(S.created)}</div></div><button class="iconbtn" data-a="setName">${ic('edit')}</button></div>
+    <button class="btn ghost" data-a="profiles" style="margin-bottom:6px">${ic('user')} Family profiles (${F.members.length})</button>
     <div class="sec"><h2>Security</h2></div>
     <div class="card tight">
       <div class="row click" data-a="lockNow">${badge('lock', '#3d9bff')}<div class="main"><div class="t">Lock now</div></div></div>
@@ -2070,7 +2086,7 @@ ACT.settings = () => push({
   </div>`,
   after: r => r.querySelector('#al_sel').onchange = e => { S.settings.autolock = +e.target.value; Store.save(); toast('Saved'); },
 });
-ACT.setName = async () => { const n = await askText('Your name', { value: S.profile.name }); if (n !== null) { S.profile.name = n.trim(); Store.save(); refresh(); } };
+ACT.setName = () => ACT.editMember({});
 ACT.lockNow = () => lockNow();
 ACT.privacy = () => modal(`<h3>How your data is protected</h3><ul class="note" style="padding-left:18px">
   <li>Vaulty has <b>no server, no account and no analytics</b>. After installing, the only thing it ever fetches is a tiny version file to check for app updates. It never sends anything.</li>
@@ -2122,7 +2138,7 @@ ACT.backup = async () => {
   const pw = await askBackupPw(true); if (!pw) return;
   toast('Creating backup…', 4000);
   const salt = crypto.getRandomValues(new Uint8Array(16)); const bk = await deriveKey(pw, salt);
-  const d = await encJSON(bk, S); const files = [];
+  const d = await encJSON(bk, F); const files = [];
   for (const id of await IDB.keys('files')) { const plain = await decBuf(KEY, await IDB.get('files', id)); const e = await encBuf(bk, plain); files.push({ id, iv: b64(e.iv), ct: b64(e.ct) }); }
   const out = JSON.stringify({ app: 'vaulty', v: 1, made: new Date().toISOString(), salt: b64(salt), iter: KDF_ITER, data: { iv: b64(d.iv), ct: b64(d.ct) }, files });
   S.settings.lastBackup = today(); await Store.saveNow();
@@ -2136,11 +2152,12 @@ ACT.restore = async () => {
   toast('Checking…', 3000);
   const bk = await deriveKey(pw, unb64(B.salt), B.iter || KDF_ITER); let data;
   try { data = await decJSON(bk, { iv: unb64(B.data.iv), ct: unb64(B.data.ct) }); } catch { return toast('Wrong backup password'); }
-  const n = (data.passwords?.length || 0) + (data.cards?.length || 0) + (data.docs?.length || 0);
-  if (!(await confirmBox('Restore this backup?', `Backup from ${fmtD(B.made.slice(0, 10))}: ${n} vault items, ${data.tx?.length || 0} transactions, ${data.vehicles?.length || 0} vehicles. <b>Everything currently in Vaulty on this phone is replaced.</b> Your current PIN stays the same.`, 'Replace and restore'))) return;
+  const fam = toFamily(data); const all = Object.values(fam.data);
+  const n = all.reduce((s, d) => s + d.passwords.length + d.cards.length + d.docs.length, 0), ntx = all.reduce((s, d) => s + d.tx.length, 0);
+  if (!(await confirmBox('Restore this backup?', `Backup from ${fmtD(B.made.slice(0, 10))}: ${fam.members.length} profile${fam.members.length > 1 ? 's' : ''}, ${n} vault items, ${ntx} transactions. <b>Everything currently in Vaulty on this phone is replaced.</b> Your current PIN stays the same.`, 'Replace and restore'))) return;
   toast('Restoring…', 5000); URLS.clear(); await IDB.clear('files');
   for (const x of B.files || []) { const plain = await decBuf(bk, { iv: unb64(x.iv), ct: unb64(x.ct) }); await IDB.put('files', x.id, await encBuf(KEY, plain)); }
-  S = Object.assign(blankDB(''), data); S.settings = Object.assign(blankDB('').settings, data.settings); applyCats(); await Store.saveNow();
+  F = fam; S = F.data[F.active]; applyCats(); await Store.saveNow();
   closeAll(); NAV.tab = 'home'; setTimeout(() => { renderMain(); toast('Backup restored'); }, 60);
 };
 
@@ -2941,6 +2958,12 @@ function recNext(r, from) {
 }
 /* add any entries that have fallen due; called every time the vault opens */
 function runRecurring() {
+  if (!F) return runRecurringOne();
+  const keep = S; let n = 0;
+  for (const id of Object.keys(F.data)) { S = F.data[id]; n += runRecurringOne(); }
+  S = keep; return n;
+}
+function runRecurringOne() {
   if (!S || !S.recurring) return 0; let n = 0;
   for (const r of S.recurring) {
     if (r.paused) continue; let guard = 0;
@@ -3086,13 +3109,15 @@ ACT.cardTxList = d => {
 
 /* Vaulty — net worth: what you own minus what you owe */
 const ASSET_KINDS = { bank: ['Bank / FD', 'bank', '#22c55e'], invest: ['Mutual funds / stocks', 'chart', '#3b82f6'], retire: ['PPF / EPF / NPS / SSY', 'percent', '#06b6d4'],
-  gold: ['Gold', 'star', '#f5b301'], property: ['Property', 'home', '#a855f7'], vehicle: ['Vehicles', 'car', '#0ea5e9'], cash: ['Cash', 'wallet', '#84cc16'], other: ['Other', 'dots', '#64748b'] };
+  gold: ['Gold', 'star', '#f5b301'], property: ['Other property / land', 'home', '#a855f7'], vehicle: ['Vehicles', 'car', '#0ea5e9'], cash: ['Cash', 'wallet', '#84cc16'], other: ['Other', 'dots', '#64748b'] };
 const LOAN_KINDS = { home: ['Home loan', 'home', '#ef4444'], car: ['Vehicle loan', 'car', '#f97316'], personal: ['Personal loan', 'user', '#f43f5e'], education: ['Education loan', 'grad', '#ec4899'], gold: ['Gold loan', 'star', '#f5b301'], other: ['Other loan', 'dots', '#94a3b8'] };
 function nwNow() {
-  const assets = (S.assets || []).reduce((s, a) => s + num(a.value), 0);
+  const homesV = (S.homes || []).filter(h => h.own !== 'rented').reduce((s, h) => s + num(h.value), 0);
+  const pfS = [...(S.payslips || [])].sort((a, b) => (b.month > a.month ? 1 : -1)).find(p => p.pf); const pfV = pfS ? num(pfS.pf.closing) : 0;
+  const assets = (S.assets || []).reduce((s, a) => s + num(a.value), 0) + homesV + pfV;
   const loans = (S.loans || []).reduce((s, l) => s + num(l.out), 0);
   const cards = S.cards.reduce((s, c) => { const st = cardStatus(c); return s + (st && st.outstanding != null ? st.outstanding : 0); }, 0);
-  return { assets, loans, cards, owe: loans + cards, net: assets - loans - cards };
+  return { assets, loans, cards, homesV, pfV, pfS, owe: loans + cards, net: assets - loans - cards };
 }
 function nwSnap() {   // remember this month's figure for the trend
   if (!(S.assets || []).length && !(S.loans || []).length) return;
@@ -3113,7 +3138,9 @@ function moneyNetWorth() {
       ${hist.length > 1 ? barChart(hist, 110) : '<div class="small muted" style="margin-top:10px">A monthly trend builds up as you keep values updated.</div>'}</div>
     <div class="sec"><h2>What you own</h2><button class="link" data-a="editAsset">${ic('plus', 'sm')} Add</button></div>
     ${A.length ? Object.entries(ASSET_KINDS).filter(([k]) => byKind[k]).map(([k, [l, i, c]]) => `<div class="card tight">${byKind[k].map(a => `<div class="row click" data-a="assetVal" data-id="${a.id}">${badge(i, c)}<div class="main"><div class="t">${esc(a.name)}</div><div class="s ${-daysTo(a.upd) > 90 ? 'warn' : ''}">${l} · ${ageTxt(a.upd)}</div></div><div class="r">${inrc(a.value)}</div></div>`).join('')}</div>`).join('')
-      : `<div class="card"><div class="empty">${ic('bank')}<div>Add savings, FDs, mutual funds, PPF/EPF, gold, property. Update values every few months.</div></div></div>`}
+      : `<div class="card"><div class="empty">${ic('bank')}<div>Add savings, FDs, mutual funds, PPF/EPF, gold. Update values every few months.</div></div></div>`}
+    ${(S.homes || []).filter(h => h.own !== 'rented' && num(h.value)).length ? `<div class="card tight">${S.homes.filter(h => h.own !== 'rented' && num(h.value)).map(h => `<div class="row click" data-a="openHome" data-id="${h.id}">${badge('home', '#a855f7')}<div class="main"><div class="t">${esc(h.name)}</div><div class="s">Property · from House · ${ageTxt(h.upd || today())}</div></div><div class="r">${inrc(h.value)}</div></div>`).join('')}</div>` : ''}
+    ${nwNow().pfV ? `<div class="card tight"><div class="row click" data-a="mview" data-v="pay">${badge('bank', '#22c55e')}<div class="main"><div class="t">${esc(nwNow().pfS.pf.name)} fund</div><div class="s">From your ${monthLabel(nwNow().pfS.month)} payslip · auto</div></div><div class="r">${inrc(nwNow().pfV)}</div></div></div>` : ''}
     ${invested ? `<div class="banner info">${ic('info')}<div>You've recorded <b>${inrc(invested)}</b> going into investments in Money. That's what you put in; add their <b>current value</b> above.</div></div>` : ''}
     <div class="sec"><h2>What you owe</h2><button class="link" data-a="editLoan">${ic('plus', 'sm')} Add loan</button></div>
     <div class="card tight">${L.map(l => { const [lk, li, lc] = LOAN_KINDS[l.kind] || LOAN_KINDS.other; return `<div class="row click" data-a="editLoan" data-id="${l.id}">${badge(li, lc)}<div class="main"><div class="t">${esc(l.name)}</div><div class="s">${l.emi ? 'EMI ' + inr(l.emi) : lk}${l.rate ? ' · ' + l.rate + '%' : ''}${l.end ? ' · ' + months(l) : ''}</div></div><div class="r bad">${inrc(l.out)}</div></div>`; }).join('')}
@@ -3364,6 +3391,888 @@ ACT.doUpdate = async () => {
 };
 /* quiet check shortly after the app opens, at most every 6 hours */
 setTimeout(() => { try { const last = +localStorage.getItem('vaulty-uc') || 0; if (Date.now() - last > 6 * 3600e3) { localStorage.setItem('vaulty-uc', Date.now()); checkUpdate(true); } } catch { checkUpdate(true); } }, 4000);
+
+/* Vaulty — family profiles. One PIN; each member has their own complete set of records. */
+const RELS = { self: 'Self', spouse: 'Spouse', son: 'Son', daughter: 'Daughter', father: 'Father', mother: 'Mother', other: 'Other' };
+const initials = n => (n || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const memAvatar = (m, size = 40) => `<span class="avatar" style="width:${size}px;height:${size}px;background:${m.color}33;color:${m.color};font-size:${Math.round(size * .36)}px;flex:none">${esc(initials(m.name))}</span>`;
+function withMember(id, fn) { const keep = S; S = F.data[id]; try { applyCats(); return fn(); } finally { S = keep; applyCats(); } }
+function memberStrip() {
+  if (!F || F.members.length < 2) return '';
+  const m = curMember();
+  return `<button data-a="profiles" style="display:flex;align-items:center;gap:8px;width:100%;margin:-4px 0 10px;padding:7px 12px;border-radius:12px;background:${m.color}1f;border:1px solid ${m.color}55;font-size:13px">
+    <i style="width:8px;height:8px;border-radius:50%;background:${m.color}"></i><span style="flex:1;text-align:left">Viewing <b>${esc(m.name)}</b>'s records</span><span class="muted">Switch ${ic('chevd', 'sm')}</span></button>`;
+}
+ACT.profiles = () => {
+  const cur = F.active;
+  modal(`<h3>Family profiles</h3><p class="small muted" style="margin:2px 0 12px">Each person's money, vault, vehicles, health and house records are kept separately.</p>
+    <div class="card tight">${F.members.map(m => `<div class="row click" data-sw="${m.id}">${memAvatar(m)}<div class="main"><div class="t">${esc(m.name)}</div><div class="s">${RELS[m.rel] || ''}</div></div>${m.id === cur ? `<span class="good">${ic('check')}</span>` : ''}</div>`).join('')}</div>
+    ${F.members.length > 1 ? `<button class="btn ghost" data-fx="overview">${ic('user')} Family overview</button>` : ''}
+    <button class="btn ghost" data-fx="add">${ic('plus')} Add family member</button>
+    <button class="btn ghost" data-fx="settings">${ic('gear')} Settings</button>`, (el, close) => {
+    el.addEventListener('click', e => {
+      const r = e.target.closest('[data-sw]'); if (r) { close(); switchMember(r.dataset.sw); return; }
+      const b = e.target.closest('[data-fx]'); if (!b) return; close();
+      ({ overview: () => ACT.familyOverview(), add: () => memberForm(null), settings: () => ACT.settings() })[b.dataset.fx]();
+    });
+  });
+};
+function switchMember(id) {
+  if (!F.data[id]) return; F.active = id; S = F.data[id]; applyCats(); Store.save();
+  closeAll(); NAV.tab = 'home'; MS.acct = ''; MS.q = ''; renderMain(); window.scrollTo(0, 0); toast(`Now viewing ${curMember().name}`);
+}
+function memberForm(m) {
+  const isNew = !m; const o = Object.assign({ name: '', rel: 'spouse', color: MEM_COLORS[F.members.length % MEM_COLORS.length] }, m || {});
+  push({ form: true, html: () => `<div class="screen">${bar(isNew ? 'Add family member' : 'Edit profile', !isNew && o.id !== 'me' ? `<button class="iconbtn" data-a="delMember" data-id="${o.id}">${ic('trash')}</button>` : '')}
+      ${fld('Name', inp('mf_n', o.name, 'placeholder="e.g. Priya"'))}
+      ${fld('Relation', sel('mf_r', RELS, o.rel))}
+      <div class="field"><label>Colour</label><div style="display:flex;gap:10px;flex-wrap:wrap" id="mf_c">${MEM_COLORS.map(c => `<button type="button" data-v="${c}" style="width:38px;height:38px;border-radius:50%;background:${c};box-shadow:${c === o.color ? '0 0 0 3px #fff' : 'none'}"></button>`).join('')}</div></div>
+      ${isNew ? `<div class="banner info">${ic('info')}<div>${esc('Their categories and payment methods start as a copy of the current profile\'s. Everything else starts empty.')}</div></div>` : ''}
+      <button class="btn" id="mf_ok">${isNew ? 'Add and switch to them' : 'Save'}</button></div>`,
+    after: r => {
+      r.querySelector('#mf_c').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; o.color = b.dataset.v; r.querySelectorAll('#mf_c button').forEach(x => (x.style.boxShadow = x === b ? '0 0 0 3px #fff' : 'none')); };
+      r.querySelector('#mf_ok').onclick = async () => {
+        const name = val(r, 'mf_n'); if (!name) return toast('Enter a name');
+        Object.assign(o, { name, rel: val(r, 'mf_r') });
+        if (isNew) {
+          o.id = 'm' + uid(); const db = blankDB(name);
+          db.cats = JSON.parse(JSON.stringify(S.cats || { exp: {}, inc: {} })); db.subs = JSON.parse(JSON.stringify(S.subs || {})); db.payModes = JSON.parse(JSON.stringify(S.payModes || []));
+          F.members.push(o); F.data[o.id] = db; await Store.saveNow(); pop(); setTimeout(() => switchMember(o.id), 60);
+        } else { Object.assign(m, o); F.data[m.id].profile.name = name; await Store.saveNow(); pop(); setTimeout(refresh, 40); }
+      };
+    } });
+}
+ACT.editMember = d => memberForm(F.members.find(m => m.id === (d.id || F.active)));
+function filesIn(db) {
+  const ids = [];
+  const take = a => (a || []).forEach(x => { (x.files || []).forEach(f => ids.push(f)); if (x.photo) ids.push(x.photo); });
+  ['tx', 'vehicles', 'fuel', 'service', 'docs', 'repairs', 'appliances', 'homes', 'payslips'].forEach(k => take(db[k]));
+  ['tests', 'visits', 'policies'].forEach(k => take(db.health && db.health[k]));
+  return ids;
+}
+ACT.delMember = async d => {
+  const m = F.members.find(x => x.id === d.id); if (!m) return;
+  const t = await askText(`Delete ${m.name}'s profile?`, { label: `Type ${m.name.toUpperCase()} to confirm`, note: `All of ${esc(m.name)}'s records (money, passwords, cards, documents, health, vehicles, house) are deleted from this phone. Take a backup first if unsure.` });
+  if ((t || '').trim().toUpperCase() !== m.name.toUpperCase()) return t !== null && toast('Name did not match. Nothing deleted.');
+  await Store.delFiles(filesIn(F.data[m.id])); delete F.data[m.id]; F.members = F.members.filter(x => x.id !== m.id);
+  if (F.active === m.id) F.active = F.members[0].id;
+  S = F.data[F.active]; applyCats(); await Store.saveNow(); closeAll(); NAV.tab = 'home'; renderMain(); toast('Profile deleted');
+};
+ACT.familyOverview = () => push({
+  html: () => {
+    const mk = curMonth(); let famSpend = 0, famNet = 0; const due = [];
+    const cards = F.members.map(m => withMember(m.id, () => {
+      const sp = sum(spendIn(mk)); famSpend += sp; const nw = nwNow(); famNet += nw.net;
+      const d = allDue().filter(x => (x.days !== null && x.days !== undefined && x.days <= 30) || (x.km != null && x.km <= 500)); d.forEach(x => due.push({ ...x, who: m }));
+      return `<div class="card" data-sw2="${m.id}" style="cursor:pointer"><div style="display:flex;gap:12px;align-items:center">${memAvatar(m, 44)}<div style="flex:1"><b style="font-size:17px">${esc(m.name)}</b><div class="small muted">${RELS[m.rel] || ''}</div></div>${ic('chev')}</div>
+        <div class="stat3" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px"><div style="display:block;padding:8px"><span class="small muted">Spent this month</span><b style="font-size:14px">${inrc(sp)}</b></div>
+        <div style="display:block;padding:8px"><span class="small muted">Due in 30 days</span><b style="font-size:14px" class="${d.length ? 'warn' : ''}">${d.length}</b></div><div style="display:block;padding:8px"><span class="small muted">Net worth</span><b style="font-size:14px">${inrc(nw.net)}</b></div></div></div>`;
+    }));
+    const sk = x => Math.min(x.days ?? 1e5, x.km != null ? x.km / 40 : 1e5);
+    due.sort((a, b) => sk(a) - sk(b));
+    return `<div class="screen">${bar('Family overview')}
+      <div class="card"><div class="small muted">Family spending · ${MONTHS[new Date().getMonth()]}</div><div class="big">${inr(famSpend)}</div><div class="small muted">Combined net worth ${inrc(famNet)}</div></div>
+      ${cards.join('')}
+      <div class="sec"><h2>Due soon, whole family</h2></div>
+      <div class="card tight">${due.slice(0, 15).map(x => `<div class="row">${badge(x.icon, x.color)}<div class="main"><div class="t">${esc(x.title)}</div><div class="s"><span style="color:${x.who.color}">●</span> ${esc(x.who.name)} · ${esc(x.sub)}</div></div><div class="r">${dueRight(x)}</div></div>`).join('') || '<div class="empty">Nothing due in the next 30 days.</div>'}</div></div>`;
+  },
+  after: r => r.addEventListener('click', e => { const c = e.target.closest('[data-sw2]'); if (c) switchMember(c.dataset.sw2); }),
+});
+
+/* Vaulty — health records for the active family member */
+const H = () => S.health;
+const VITALS = {
+  bp: ['Blood pressure', 'heart', '#ef4444', 'mmHg'], sugar: ['Blood sugar', 'drop', '#f59e0b', 'mg/dL'], weight: ['Weight', 'gauge', '#3b82f6', 'kg'],
+  pulse: ['Pulse', 'heart', '#ec4899', 'bpm'], spo2: ['SpO₂', 'drop', '#06b6d4', '%'], temp: ['Temperature', 'gauge', '#f97316', '°F'],
+};
+const SUGAR_WHEN = { fasting: 'Fasting', pp: 'After meal (2 h)', random: 'Random', hba1c: 'HbA1c (%)' };
+const MED_TIMES = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night', sos: 'When needed' };
+/* reference ranges (general adult guidance; not a diagnosis) */
+function vitalFlag(v) {
+  const a = num(v.v1), b = num(v.v2);
+  if (v.type === 'bp') { if (a >= 180 || b >= 120) return ['bad', 'Very high: get medical help now']; if (a >= 140 || b >= 90) return ['bad', 'High (stage 2)']; if (a >= 130 || b >= 80) return ['warn', 'High (stage 1)']; if (a >= 120) return ['warn', 'Elevated']; if (a < 90 || b < 60) return ['warn', 'Low']; return ['good', 'Normal']; }
+  if (v.type === 'sugar') {
+    if (v.when === 'hba1c') return a >= 6.5 ? ['bad', 'Diabetes range'] : a >= 5.7 ? ['warn', 'Prediabetes range'] : ['good', 'Normal'];
+    if (a < 70) return ['bad', 'Low']; if (v.when === 'fasting') return a >= 126 ? ['bad', 'High'] : a >= 100 ? ['warn', 'Above normal'] : ['good', 'Normal'];
+    return a >= 200 ? ['bad', 'High'] : a >= 140 ? ['warn', 'Above normal'] : ['good', 'Normal'];
+  }
+  if (v.type === 'spo2') return a < 92 ? ['bad', 'Low: get medical advice'] : a < 95 ? ['warn', 'Slightly low'] : ['good', 'Normal'];
+  if (v.type === 'pulse') return a > 100 || a < 50 ? ['warn', a > 100 ? 'Fast' : 'Slow'] : ['good', 'Normal'];
+  if (v.type === 'temp') return a >= 100.4 ? ['bad', 'Fever'] : a >= 99.5 ? ['warn', 'Slightly high'] : ['good', 'Normal'];
+  return ['', ''];
+}
+const vitalTxt = v => v.type === 'bp' ? `${v.v1}/${v.v2}` : v.type === 'sugar' && v.when === 'hba1c' ? `${v.v1}%` : `${v.v1}`;
+function lineChart(pts, h = 120, two = false) {   // pts: [{l, y, y2}]
+  if (pts.length < 2) return '';
+  const ys = pts.flatMap(p => (two ? [p.y, p.y2] : [p.y])).map(num); let lo = Math.min(...ys), hi = Math.max(...ys); if (hi - lo < 1) { hi += 1; lo -= 1; }
+  const pad = (hi - lo) * 0.15; lo -= pad; hi += pad; const W = 320, X = i => 8 + (i * (W - 16)) / (pts.length - 1), Y = v => 8 + (1 - (num(v) - lo) / (hi - lo)) * (h - 24);
+  const line = (k, col) => `<polyline fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" points="${pts.map((p, i) => `${X(i)},${Y(p[k])}`).join(' ')}"/>${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p[k])}" r="3" fill="${col}"/>`).join('')}`;
+  return `<svg viewBox="0 0 ${W} ${h}" style="width:100%;height:${h}px">${[0, .5, 1].map(f => `<line x1="0" x2="${W}" y1="${8 + f * (h - 24)}" y2="${8 + f * (h - 24)}" stroke="rgba(148,170,210,.12)"/>`).join('')}
+    ${line('y', '#ef4444')}${two ? line('y2', '#3d9bff') : ''}
+    <text x="0" y="${h - 2}" fill="#8b98b0" font-size="10">${esc(pts[0].l)}</text><text x="${W}" y="${h - 2}" fill="#8b98b0" font-size="10" text-anchor="end">${esc(pts[pts.length - 1].l)}</text></svg>`;
+}
+
+TABS.health = () => {
+  const h = H(), I = h.info, m = curMember();
+  const last = t => h.vitals.filter(v => v.type === t).sort((a, b) => (b.date + (b.time || '') > a.date + (a.time || '') ? 1 : -1))[0];
+  const meds = h.meds.filter(x => !x.end || x.end >= today());
+  const dueH = allDue().filter(x => x.src && x.src.startsWith('h'));
+  const tile = t => { const v = last(t); const [l, i, c, u] = VITALS[t]; const f = v ? vitalFlag(v) : ['', ''];
+    return `<button data-a="vitalHist" data-t="${t}" style="background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:left">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="small muted">${l}</span><span style="color:${c}">${ic(i, 'sm')}</span></div>
+      <div style="font-size:20px;font-weight:800;margin-top:6px">${v ? esc(vitalTxt(v)) : '—'} <span class="small muted" style="font-weight:400">${v ? (t === 'sugar' && v.when === 'hba1c' ? '' : u) : ''}</span></div>
+      <div class="small ${f[0]}" style="margin-top:2px">${v ? `${f[1]} · ${fmtDs(v.date)}` : 'Tap to add'}</div></button>`; };
+  return `<div class="screen">
+    <div class="topbar"><div style="flex:1"><h1>Health</h1><div class="sub">${esc(m.name)}${I.blood ? ' · Blood group ' + esc(I.blood) : ''}</div></div><button class="iconbtn" data-a="emergency" aria-label="Emergency card" style="color:#ef4444">${ic('alert')}</button><button class="fab" data-a="healthAdd" aria-label="Add">${ic('plus')}</button></div>
+    ${!I.blood && !I.allergies && !I.contact ? `<div class="banner" data-a="editHInfo" style="cursor:pointer">${ic('alert')}<div><b>Set up the emergency card.</b> Blood group, allergies and an emergency contact, ready to show a doctor or first responder.</div></div>` : ''}
+    <div class="qa">${[['bp', 'heart', '#ef4444', 'Log BP'], ['sugar', 'drop', '#f59e0b', 'Log sugar'], ['med', 'note', '#22c55e', 'Medicine'], ['test', 'doc', '#3b82f6', 'Test report']].map(([k, i, c, l]) => `<button data-a="healthAdd" data-k="${k}">${badge(i, c)}${l}</button>`).join('')}</div>
+    <div class="sec"><h2>Vitals</h2></div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${['bp', 'sugar', 'weight', 'pulse'].map(tile).join('')}</div>
+    ${dueH.length ? `<div class="sec"><h2>Due</h2></div><div class="card tight">${dueH.slice(0, 6).map(dueRow).join('')}</div>` : ''}
+    <div class="sec"><h2>Medicines</h2><button class="link" data-a="healthList" data-k="meds">All ${ic('chev', 'sm')}</button></div>
+    <div class="card tight">${meds.length ? meds.map(medRow).join('') : '<div class="empty">No current medicines.</div>'}</div>
+    <div class="sec"><h2>Records</h2></div>
+    <div class="card tight">${[['tests', 'doc', '#3b82f6', 'Tests & reports', h.tests.length], ['visits', 'user', '#a855f7', 'Doctor visits', h.visits.length], ['policies', 'shield', '#22c55e', 'Health insurance', h.policies.length], ['vacc', 'check', '#14b8a6', 'Vaccinations', h.vacc.length], ['vitals', 'chart', '#ef4444', 'All readings', h.vitals.length]]
+      .map(([k, i, c, l, n]) => `<div class="row click" data-a="healthList" data-k="${k}">${badge(i, c)}<div class="main"><div class="t">${l}</div><div class="s">${n} saved</div></div>${ic('chev', 'sm')}</div>`).join('')}</div>
+    <p class="small dim" style="margin-top:12px">Readings are labelled using common adult reference ranges for orientation only. Your doctor's advice comes first.</p></div>`;
+};
+function medRow(x) {
+  const act = !x.end || x.end >= today();
+  return `<div class="row click" data-a="editMed" data-id="${x.id}" style="${act ? '' : 'opacity:.55'}">${badge('note', '#22c55e')}<div class="main"><div class="t">${esc(x.name)}${x.dose ? ' · ' + esc(x.dose) : ''}</div>
+    <div class="s">${(x.times || []).map(t => MED_TIMES[t]).join(', ') || 'Timing not set'}${x.food ? ' · ' + (x.food === 'before' ? 'before food' : 'after food') : ''}${x.forWhat ? ' · for ' + esc(x.forWhat) : ''}</div></div>
+    ${x.refill ? `<div class="r small"><span class="${dueCls(daysTo(x.refill))}">refill ${relDays(daysTo(x.refill)).toLowerCase()}</span></div>` : ''}</div>`;
+}
+ACT.healthAdd = d => {
+  const go = k => ({ bp: () => vitalForm('bp'), sugar: () => vitalForm('sugar'), weight: () => vitalForm('weight'), pulse: () => vitalForm('pulse'), spo2: () => vitalForm('spo2'), temp: () => vitalForm('temp'),
+    med: () => medForm(), test: () => testForm(), visit: () => visitForm(), policy: () => policyForm(), vacc: () => vaccForm(), info: () => ACT.editHInfo() })[k]();
+  if (d.k) return go(d.k);
+  const items = [['bp', 'heart', '#ef4444', 'Blood pressure'], ['sugar', 'drop', '#f59e0b', 'Blood sugar / HbA1c'], ['weight', 'gauge', '#3b82f6', 'Weight'], ['pulse', 'heart', '#ec4899', 'Pulse'], ['spo2', 'drop', '#06b6d4', 'SpO₂'], ['temp', 'gauge', '#f97316', 'Temperature'],
+    ['med', 'note', '#22c55e', 'Medicine'], ['test', 'doc', '#3b82f6', 'Test / lab report'], ['visit', 'user', '#a855f7', 'Doctor visit'], ['policy', 'shield', '#22c55e', 'Health insurance'], ['vacc', 'check', '#14b8a6', 'Vaccination'], ['info', 'alert', '#ef4444', 'Emergency info']];
+  modal(`<h3>Add to ${esc(curMember().name)}'s health</h3><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px">${items.map(([k, i, c, l]) => `<button class="thumb" data-hk="${k}" style="width:auto;height:auto;padding:12px 4px;flex-direction:column;gap:6px;display:flex;align-items:center;font-size:12px;color:var(--text)"><span style="color:${c}">${ic(i)}</span>${l}</button>`).join('')}</div>`,
+    (el, close) => el.addEventListener('click', e => { const b = e.target.closest('[data-hk]'); if (b) { close(); go(b.dataset.hk); } }));
+};
+
+/* ---------- emergency card ---------- */
+ACT.emergency = () => {
+  const I = H().info, m = curMember(); const meds = H().meds.filter(x => !x.end || x.end >= today());
+  push({ html: () => `<div class="screen">${bar('Emergency card', `<button class="iconbtn" data-a="editHInfo">${ic('edit')}</button>`)}
+    <div class="card" style="border-color:rgba(239,68,68,.5);background:linear-gradient(180deg,rgba(127,29,29,.35),rgba(14,24,43,.9))">
+      <div style="display:flex;gap:12px;align-items:center">${memAvatar(m, 52)}<div><div style="font-size:22px;font-weight:800">${esc(m.name)}</div><div class="small muted">${RELS[m.rel] || ''}</div></div></div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px">
+        <div><div class="small muted">Blood group</div><div style="font-size:28px;font-weight:800;color:#ff6b6b">${esc(I.blood || '—')}</div></div>
+        <div><div class="small muted">Allergies</div><div style="font-weight:700">${esc(I.allergies || 'None recorded')}</div></div></div>
+      ${I.conditions ? `<div style="margin-top:12px"><div class="small muted">Conditions</div><div>${esc(I.conditions)}</div></div>` : ''}
+      ${meds.length ? `<div style="margin-top:12px"><div class="small muted">Current medicines</div><div>${meds.map(x => esc(x.name + (x.dose ? ' ' + x.dose : ''))).join(', ')}</div></div>` : ''}
+      ${I.contact ? `<div style="margin-top:12px"><div class="small muted">Emergency contact</div><div style="font-weight:700">${esc(I.contact)} ${I.contactPhone ? `· <a href="tel:${esc(I.contactPhone.replace(/[^\d+]/g, ''))}">${esc(I.contactPhone)}</a>` : ''}</div></div>` : ''}
+      ${I.doctor ? `<div style="margin-top:12px"><div class="small muted">Doctor</div><div>${esc(I.doctor)} ${I.doctorPhone ? `· <a href="tel:${esc(I.doctorPhone.replace(/[^\d+]/g, ''))}">${esc(I.doctorPhone)}</a>` : ''}</div></div>` : ''}
+      ${I.notes ? `<div style="margin-top:12px"><div class="small muted">Notes</div><div style="white-space:pre-wrap">${esc(I.notes)}</div></div>` : ''}
+    </div>
+    <p class="small muted">Show this screen to a doctor or first responder. Ambulance: 108 · Emergency: 112.</p></div>` });
+};
+ACT.editHInfo = () => {
+  const I = H().info;
+  push({ form: true, html: () => `<div class="screen">${bar('Emergency info')}
+    ${fld('Blood group', sel('hi_b', { '': 'Not set', 'A+': 'A+', 'A-': 'A−', 'B+': 'B+', 'B-': 'B−', 'AB+': 'AB+', 'AB-': 'AB−', 'O+': 'O+', 'O-': 'O−' }, I.blood))}
+    ${fld('Allergies', inp('hi_a', I.allergies, 'placeholder="e.g. Penicillin, peanuts"'))}
+    ${fld('Long-term conditions', inp('hi_c', I.conditions, 'placeholder="e.g. Asthma"'))}
+    <div class="two">${fld('Emergency contact', inp('hi_n', I.contact, 'placeholder="Name"'))}${fld('Their phone', inp('hi_p', I.contactPhone, 'inputmode="tel"'))}</div>
+    <div class="two">${fld('Family doctor', inp('hi_d', I.doctor))}${fld('Doctor phone', inp('hi_dp', I.doctorPhone, 'inputmode="tel"'))}</div>
+    ${fld('Other notes', `<textarea class="inp" id="hi_x" placeholder="e.g. Organ donor, pacemaker, insurance TPA number">${esc(I.notes)}</textarea>`)}
+    <button class="btn" id="hi_ok">Save</button></div>`,
+    after: r => r.querySelector('#hi_ok').onclick = () => { Object.assign(I, { blood: val(r, 'hi_b'), allergies: val(r, 'hi_a'), conditions: val(r, 'hi_c'), contact: val(r, 'hi_n'), contactPhone: val(r, 'hi_p'), doctor: val(r, 'hi_d'), doctorPhone: val(r, 'hi_dp'), notes: val(r, 'hi_x') }); commit(); toast('Saved'); } });
+};
+
+/* ---------- vitals ---------- */
+function vitalForm(type, v) {
+  const isNew = !v; const o = Object.assign({ type, v1: '', v2: '', v3: '', when: 'fasting', date: today(), time: new Date().toTimeString().slice(0, 5), note: '' }, v || {});
+  const [l, , , u] = VITALS[type];
+  push({ form: true, html: () => `<div class="screen">${bar(isNew ? l : 'Edit reading', isNew ? '' : `<button class="iconbtn" data-a="delVital" data-id="${o.id}">${ic('trash')}</button>`)}
+    ${type === 'bp' ? `<div class="two">${fld('Systolic (upper)', inp('v_1', o.v1, 'inputmode="numeric" placeholder="120"'))}${fld('Diastolic (lower)', inp('v_2', o.v2, 'inputmode="numeric" placeholder="80"'))}</div>${fld('Pulse (optional)', inp('v_3', o.v3, 'inputmode="numeric" placeholder="72"'))}`
+      : type === 'sugar' ? `${fld('When', sel('v_w', SUGAR_WHEN, o.when))}${fld('Reading', inp('v_1', o.v1, 'inputmode="decimal" placeholder="mg/dL, or % for HbA1c"'))}`
+      : fld(`${l} (${u})`, inp('v_1', o.v1, 'inputmode="decimal"'))}
+    <div class="two">${fld('Date', inp('v_d', o.date, 'type="date"'))}${fld('Time', inp('v_t', o.time, 'type="time"'))}</div>
+    ${fld('Note (optional)', inp('v_n', o.note, 'placeholder="e.g. after walk, missed medicine"'))}
+    <div id="v_flag" class="small" style="margin:-4px 0 12px 2px"></div>
+    <button class="btn" id="v_ok">Save reading</button></div>`,
+    after: r => {
+      const show = () => { const t = { type, v1: val(r, 'v_1'), v2: val(r, 'v_2'), when: val(r, 'v_w') }; if (!num(t.v1)) return (r.querySelector('#v_flag').textContent = ''); const f = vitalFlag(t); r.querySelector('#v_flag').innerHTML = f[1] ? `<span class="${f[0]}">● ${f[1]}</span>` : ''; };
+      r.querySelectorAll('input,select').forEach(e => e.addEventListener('input', show)); show();
+      r.querySelector('#v_ok').onclick = () => {
+        if (!num(val(r, 'v_1')) || (type === 'bp' && !num(val(r, 'v_2')))) return toast('Enter the reading');
+        Object.assign(o, { v1: num(val(r, 'v_1')), v2: type === 'bp' ? num(val(r, 'v_2')) : '', when: type === 'sugar' ? val(r, 'v_w') : '', date: val(r, 'v_d') || today(), time: val(r, 'v_t'), note: val(r, 'v_n') });
+        if (type === 'bp' && num(val(r, 'v_3'))) { if (isNew) H().vitals.push({ id: uid(), type: 'pulse', v1: num(val(r, 'v_3')), date: o.date, time: o.time }); else o.v3 = num(val(r, 'v_3')); }
+        if (isNew) { o.id = uid(); H().vitals.push(o); }
+        const f = vitalFlag(o); commit(); toast(f[0] === 'bad' ? `Saved. ${f[1]}.` : 'Saved');
+      };
+    } });
+}
+ACT.vitalHist = d => {
+  const t = d.t; let W = 'all';
+  push({ html: () => {
+    const [l, i, c, u] = VITALS[t]; let L = H().vitals.filter(v => v.type === t); if (t === 'sugar' && W !== 'all') L = L.filter(v => v.when === W);
+    L.sort((a, b) => (a.date + (a.time || '') > b.date + (b.time || '') ? 1 : -1)); const pts = L.slice(-20).map(v => ({ l: fmtDs(v.date), y: v.v1, y2: v.v2 }));
+    return `<div class="screen">${bar(l, `<button class="fab" data-a="healthAdd" data-k="${t}">${ic('plus')}</button>`)}
+      ${t === 'sugar' ? `<div class="chips">${[['all', 'All'], ...Object.entries(SUGAR_WHEN)].map(([k, n]) => `<button class="chip ${W === k ? 'on' : ''}" data-sw="${k}">${n}</button>`).join('')}</div>` : ''}
+      <div class="card">${pts.length > 1 ? lineChart(pts, 140, t === 'bp') + (t === 'bp' ? '<div class="small muted"><span style="color:#ef4444">●</span> upper &nbsp; <span style="color:#3d9bff">●</span> lower</div>' : '') : '<div class="small muted">Add two or more readings to see a trend.</div>'}</div>
+      <div class="card tight">${[...L].reverse().map(v => { const f = vitalFlag(v); return `<div class="row click" data-vid="${v.id}">${badge(i, c)}<div class="main"><div class="t">${esc(vitalTxt(v))} ${t === 'sugar' && v.when === 'hba1c' ? '' : u}${t === 'sugar' ? ' · ' + SUGAR_WHEN[v.when] : ''}</div><div class="s">${fmtD(v.date)}${v.time ? ' ' + v.time : ''}${v.note ? ' · ' + esc(v.note) : ''}</div></div><div class="r small ${f[0]}">${f[1]}</div></div>`; }).join('') || '<div class="empty">No readings yet.</div>'}</div></div>`; },
+    after: r => r.addEventListener('click', e => { const s = e.target.closest('[data-sw]'); if (s) { W = s.dataset.sw; drawOverlay(NAV.stack.findIndex(o => o.el === r)); return; } const x = e.target.closest('[data-vid]'); if (x) { const v = H().vitals.find(y => y.id === x.dataset.vid); vitalForm(v.type, v); } }) });
+};
+ACT.delVital = async d => { if (!(await confirmBox('Delete reading?', ''))) return; H().vitals = H().vitals.filter(v => v.id !== d.id); commit(); };
+
+/* ---------- generic list screen for health records ---------- */
+ACT.healthList = d => {
+  const k = d.k; const T = { meds: 'Medicines', tests: 'Tests & reports', visits: 'Doctor visits', policies: 'Health insurance', vacc: 'Vaccinations', vitals: 'All readings' }[k];
+  const add = { meds: 'med', tests: 'test', visits: 'visit', policies: 'policy', vacc: 'vacc' }[k];
+  push({ html: () => {
+    const h = H(); let rows = '';
+    if (k === 'meds') rows = [...h.meds].sort((a, b) => ((!a.end || a.end >= today()) === (!b.end || b.end >= today()) ? 0 : (!a.end || a.end >= today()) ? -1 : 1)).map(medRow).join('');
+    if (k === 'tests') rows = [...h.tests].sort((a, b) => (b.date > a.date ? 1 : -1)).map(x => `<div class="row click" data-a="editTest" data-id="${x.id}">${badge('doc', '#3b82f6')}<div class="main"><div class="t">${esc(x.name)}</div><div class="s">${fmtD(x.date)}${x.lab ? ' · ' + esc(x.lab) : ''}${(x.results || []).length ? ` · ${x.results.length} values` : ''}${(x.files || []).length ? ' · 📎' : ''}</div></div>${x.next ? `<div class="r small"><span class="${dueCls(daysTo(x.next))}">next ${fmtDs(x.next)}</span></div>` : ''}</div>`).join('');
+    if (k === 'visits') rows = [...h.visits].sort((a, b) => (b.date > a.date ? 1 : -1)).map(x => `<div class="row click" data-a="editVisit" data-id="${x.id}">${badge('user', '#a855f7')}<div class="main"><div class="t">${esc(x.doctor || 'Doctor visit')}${x.reason ? ' · ' + esc(x.reason) : ''}</div><div class="s">${fmtD(x.date)}${x.place ? ' · ' + esc(x.place) : ''}</div></div>${x.follow ? `<div class="r small"><span class="${dueCls(daysTo(x.follow))}">follow-up ${fmtDs(x.follow)}</span></div>` : ''}</div>`).join('');
+    if (k === 'policies') rows = h.policies.map(x => `<div class="row click" data-a="editPolicy" data-id="${x.id}">${badge('shield', '#22c55e')}<div class="main"><div class="t">${esc(x.insurer)}${x.plan ? ' · ' + esc(x.plan) : ''}</div><div class="s">Cover ${inrc(x.sum)}${x.renew ? ' · renews ' + fmtD(x.renew) : ''}</div></div></div>`).join('');
+    if (k === 'vacc') rows = [...h.vacc].sort((a, b) => (b.date > a.date ? 1 : -1)).map(x => `<div class="row click" data-a="editVacc" data-id="${x.id}">${badge('check', '#14b8a6')}<div class="main"><div class="t">${esc(x.name)}</div><div class="s">${x.date ? 'Given ' + fmtD(x.date) : 'Not yet given'}</div></div>${x.next ? `<div class="r small"><span class="${dueCls(daysTo(x.next))}">next ${fmtDs(x.next)}</span></div>` : ''}</div>`).join('');
+    if (k === 'vitals') rows = Object.entries(VITALS).map(([t, [l, i, c]]) => `<div class="row click" data-a="vitalHist" data-t="${t}">${badge(i, c)}<div class="main"><div class="t">${l}</div><div class="s">${h.vitals.filter(v => v.type === t).length} readings</div></div>${ic('chev', 'sm')}</div>`).join('');
+    return `<div class="screen">${bar(T, add ? `<button class="fab" data-a="healthAdd" data-k="${add}">${ic('plus')}</button>` : '')}<div class="card tight">${rows || '<div class="empty">Nothing saved yet.</div>'}</div></div>`; } });
+};
+
+/* ---------- medicines ---------- */
+ACT.editMed = d => medForm(H().meds.find(x => x.id === d.id));
+function medForm(x) {
+  const isNew = !x; const o = Object.assign({ name: '', dose: '', times: ['morning'], food: 'after', start: today(), end: '', refill: '', forWhat: '', notes: '' }, x || {}); let times = [...o.times];
+  push({ form: true, html: () => `<div class="screen">${bar(isNew ? 'Add medicine' : 'Medicine', isNew ? '' : `<button class="iconbtn" data-a="delHealth" data-k="meds" data-id="${o.id}">${ic('trash')}</button>`)}
+    ${fld('Medicine', inp('md_n', o.name, 'placeholder="e.g. Telma 40"'))}
+    <div class="two">${fld('Dose', inp('md_d', o.dose, 'placeholder="e.g. 1 tablet"'))}${fld('Food', sel('md_f', { after: 'After food', before: 'Before food', '': 'Any time' }, o.food))}</div>
+    <div class="field"><label>When</label><div class="chips" style="margin:0;flex-wrap:wrap;overflow:visible" id="md_t">${Object.entries(MED_TIMES).map(([k, l]) => `<button type="button" class="chip ${times.includes(k) ? 'on' : ''}" data-v="${k}">${l}</button>`).join('')}</div></div>
+    ${fld('For (optional)', inp('md_w', o.forWhat, 'placeholder="e.g. BP, thyroid"'))}
+    <div class="two">${fld('Started', inp('md_s', o.start, 'type="date"'))}${fld('Stop on (if a course)', inp('md_e', o.end, 'type="date"'))}</div>
+    ${fld('Refill / buy again by', inp('md_r', o.refill, 'type="date"'))}
+    ${fld('Notes', `<textarea class="inp" id="md_x">${esc(o.notes)}</textarea>`)}
+    <button class="btn" id="md_ok">Save</button></div>`,
+    after: r => {
+      r.querySelector('#md_t').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; const k = b.dataset.v; times = times.includes(k) ? times.filter(t => t !== k) : [...times, k]; b.classList.toggle('on'); };
+      r.querySelector('#md_ok').onclick = () => { if (!val(r, 'md_n')) return toast('Enter the medicine name');
+        Object.assign(o, { name: val(r, 'md_n'), dose: val(r, 'md_d'), food: val(r, 'md_f'), times, forWhat: val(r, 'md_w'), start: val(r, 'md_s'), end: val(r, 'md_e'), refill: val(r, 'md_r'), notes: val(r, 'md_x') });
+        if (isNew) { o.id = uid(); H().meds.push(o); } else Object.assign(x, o); commit(); toast('Saved'); };
+    } });
+}
+ACT.delHealth = async d => { if (!(await confirmBox('Delete this record?', 'Attached files are deleted too.'))) return; const L = H()[d.k]; const x = L.find(y => y.id === d.id); await Store.delFiles(x && x.files); H()[d.k] = L.filter(y => y.id !== d.id); NAV.stack[NAV.stack.length - 1].view.leave = null; commit(); };
+
+/* ---------- tests / lab reports ---------- */
+const TEST_LIST = ['CBC (blood count)', 'Lipid profile', 'HbA1c', 'Fasting blood sugar', 'Thyroid (TSH)', 'Liver function (LFT)', 'Kidney function (KFT)', 'Vitamin D', 'Vitamin B12', 'Urine routine', 'ECG', 'X-ray', 'Ultrasound', 'Echo', 'TMT', 'MRI', 'CT scan', 'Eye check-up', 'Dental check-up', 'Full body check-up'];
+ACT.editTest = d => testForm(H().tests.find(x => x.id === d.id));
+function testForm(x) {
+  const isNew = !x; const o = Object.assign({ name: '', date: today(), lab: '', results: [], notes: '', files: [], next: '' }, x || {});
+  const F_ = newFiles(o.files); let res = o.results.map(r => ({ ...r }));
+  const resHTML = () => res.map((r, i) => `<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,.8fr) 36px;gap:6px;margin-bottom:6px" data-ri="${i}">
+    <input class="inp" data-rf="k" value="${esc(r.k)}" placeholder="e.g. Hb" style="height:44px"><input class="inp" data-rf="v" value="${esc(r.v)}" placeholder="value" style="height:44px"><input class="inp" data-rf="u" value="${esc(r.u || '')}" placeholder="unit" style="height:44px">
+    <button type="button" class="iconbtn" data-rx="${i}" style="width:36px;height:44px">${ic('close', 'sm')}</button></div>`).join('');
+  push({ form: true, leave: () => leaveFiles(F_), html: () => `<div class="screen">${bar(isNew ? 'Test / lab report' : 'Test report', isNew ? '' : `<button class="iconbtn" data-a="delHealth" data-k="tests" data-id="${o.id}">${ic('trash')}</button>`)}
+    <div class="field"><label>Report (photo or PDF)</label><div id="filebox"></div></div>
+    ${fld('Test', inp('ts_n', o.name, 'placeholder="e.g. Lipid profile" list="testl"'))}<datalist id="testl">${TEST_LIST.map(t => `<option value="${t}">`).join('')}</datalist>
+    <div class="two">${fld('Date', inp('ts_d', o.date, 'type="date"'))}${fld('Lab / hospital', inp('ts_l', o.lab))}</div>
+    <div class="field"><label>Key values (optional)</label><div id="ts_res">${resHTML()}</div><button type="button" class="btn ghost" id="ts_add" style="padding:10px">${ic('plus', 'sm')} Add a value</button></div>
+    ${fld('Repeat test on (optional)', inp('ts_x', o.next, 'type="date"'))}
+    <div class="chips" style="margin-top:-6px">${[3, 6, 12].map(n => `<button type="button" class="chip" data-in="${n}">in ${n} months</button>`).join('')}</div>
+    ${fld('Notes / doctor\'s comments', `<textarea class="inp" id="ts_no">${esc(o.notes)}</textarea>`)}
+    <button class="btn" id="ts_ok">Save</button></div>`,
+    after: r => {
+      bindFiles(r, F_); const box = r.querySelector('#ts_res');
+      const sync = () => box.querySelectorAll('[data-ri]').forEach(row => { const i = +row.dataset.ri; row.querySelectorAll('[data-rf]').forEach(inp_ => (res[i][inp_.dataset.rf] = inp_.value.trim())); });
+      r.querySelector('#ts_add').onclick = () => { sync(); res.push({ k: '', v: '', u: '' }); box.innerHTML = resHTML(); box.querySelector('[data-ri]:last-child [data-rf="k"]').focus(); };
+      box.addEventListener('click', e => { const b = e.target.closest('[data-rx]'); if (!b) return; sync(); res.splice(+b.dataset.rx, 1); box.innerHTML = resHTML(); });
+      r.querySelectorAll('[data-in]').forEach(b => (b.onclick = () => (r.querySelector('#ts_x').value = addMonths(val(r, 'ts_d') || today(), +b.dataset.in))));
+      r.querySelector('#ts_ok').onclick = async () => { if (!val(r, 'ts_n')) return toast('Name the test'); sync();
+        Object.assign(o, { name: val(r, 'ts_n'), date: val(r, 'ts_d') || today(), lab: val(r, 'ts_l'), results: res.filter(x => x.k || x.v), next: val(r, 'ts_x'), notes: val(r, 'ts_no'), files: F_.files });
+        if (isNew) { o.id = uid(); H().tests.push(o); } else Object.assign(x, o); await finishFiles(F_); commit(); toast('Saved'); };
+    } });
+}
+/* ---------- doctor visits ---------- */
+ACT.editVisit = d => visitForm(H().visits.find(x => x.id === d.id));
+function visitForm(x) {
+  const isNew = !x; const o = Object.assign({ date: today(), doctor: '', place: '', reason: '', notes: '', fee: '', files: [], follow: '' }, x || {}); const F_ = newFiles(o.files);
+  push({ form: true, leave: () => leaveFiles(F_), html: () => `<div class="screen">${bar(isNew ? 'Doctor visit' : 'Doctor visit', isNew ? '' : `<button class="iconbtn" data-a="delHealth" data-k="visits" data-id="${o.id}">${ic('trash')}</button>`)}
+    <div class="two">${fld('Date', inp('vs_d', o.date, 'type="date"'))}${fld('Doctor', inp('vs_doc', o.doctor, 'placeholder="Dr ..."'))}</div>
+    <div class="two">${fld('Hospital / clinic', inp('vs_p', o.place))}${fld('Reason', inp('vs_r', o.reason, 'placeholder="e.g. fever, check-up"'))}</div>
+    ${fld('Diagnosis / advice', `<textarea class="inp" id="vs_n">${esc(o.notes)}</textarea>`)}
+    <div class="field"><label>Prescription / reports</label><div id="filebox"></div></div>
+    <div class="two">${fld('Follow-up on', inp('vs_f', o.follow, 'type="date"'))}${fld('Fee paid (₹)', inp('vs_fee', o.fee, 'inputmode="decimal"'))}</div>
+    ${isNew ? tog('vs_m', 'Also add the fee to Money', true, 'As a Medical expense') : ''}
+    <button class="btn" id="vs_ok">Save</button></div>`,
+    after: r => { bindFiles(r, F_); bindToggles(r); r.querySelector('#vs_ok').onclick = async () => {
+      Object.assign(o, { date: val(r, 'vs_d') || today(), doctor: val(r, 'vs_doc'), place: val(r, 'vs_p'), reason: val(r, 'vs_r'), notes: val(r, 'vs_n'), follow: val(r, 'vs_f'), fee: num(val(r, 'vs_fee')) || '', files: F_.files });
+      if (isNew) { o.id = uid(); H().visits.push(o); if (o.fee && isOn(r, 'vs_m')) S.tx.push({ id: uid(), type: 'exp', cat: 'medical', sub: 'Doctor', amt: o.fee, date: o.date, note: `${o.doctor || 'Doctor'}${o.reason ? ' · ' + o.reason : ''}`, ...payResolve(payValueOf(null)), files: [], src: { visit: o.id } }); }
+      else Object.assign(x, o); await finishFiles(F_); commit(); toast('Saved'); }; } });
+}
+/* ---------- health insurance ---------- */
+ACT.editPolicy = d => policyForm(H().policies.find(x => x.id === d.id));
+function policyForm(x) {
+  const isNew = !x; const o = Object.assign({ insurer: '', plan: '', policy: '', sum: '', premium: '', renew: '', covers: '', tpa: '', tpaPhone: '', files: [] }, x || {}); const F_ = newFiles(o.files);
+  push({ form: true, leave: () => leaveFiles(F_), html: () => `<div class="screen">${bar('Health insurance', isNew ? '' : `<button class="iconbtn" data-a="delHealth" data-k="policies" data-id="${o.id}">${ic('trash')}</button>`)}
+    <div class="two">${fld('Insurer', inp('po_i', o.insurer, 'placeholder="e.g. Star Health"'))}${fld('Plan', inp('po_p', o.plan))}</div>
+    ${fld('Policy number', inp('po_n', o.policy, 'autocomplete="off"'))}
+    <div class="two">${fld('Cover / sum insured (₹)', inp('po_s', o.sum, 'inputmode="decimal"'))}${fld('Yearly premium (₹)', inp('po_pr', o.premium, 'inputmode="decimal"'))}</div>
+    <div class="two">${fld('Renewal date', inp('po_r', o.renew, 'type="date"'))}${fld('Who is covered', inp('po_c', o.covers, 'placeholder="e.g. Self, spouse, 2 kids"'))}</div>
+    <div class="two">${fld('TPA / helpline', inp('po_t', o.tpa))}${fld('Helpline phone', inp('po_tp', o.tpaPhone, 'inputmode="tel"'))}</div>
+    <div class="field"><label>Policy document / e-card</label><div id="filebox"></div></div>
+    <button class="btn" id="po_ok">Save</button></div>`,
+    after: r => { bindFiles(r, F_); r.querySelector('#po_ok').onclick = async () => { if (!val(r, 'po_i')) return toast('Enter the insurer');
+      Object.assign(o, { insurer: val(r, 'po_i'), plan: val(r, 'po_p'), policy: val(r, 'po_n'), sum: num(val(r, 'po_s')) || '', premium: num(val(r, 'po_pr')) || '', renew: val(r, 'po_r'), covers: val(r, 'po_c'), tpa: val(r, 'po_t'), tpaPhone: val(r, 'po_tp'), files: F_.files });
+      if (isNew) { o.id = uid(); H().policies.push(o); } else Object.assign(x, o); await finishFiles(F_); commit(); toast('Saved'); }; } });
+}
+/* ---------- vaccinations ---------- */
+const VACC_LIST = ['BCG', 'Hepatitis B', 'OPV / IPV (polio)', 'DTaP / DTwP', 'Hib', 'PCV (pneumococcal)', 'Rotavirus', 'MMR', 'Typhoid', 'Hepatitis A', 'Varicella (chickenpox)', 'HPV', 'Tdap booster', 'Influenza (flu)', 'COVID-19', 'Tetanus (TT)', 'Rabies'];
+ACT.editVacc = d => vaccForm(H().vacc.find(x => x.id === d.id));
+function vaccForm(x) {
+  const isNew = !x; const o = Object.assign({ name: '', dose: '', date: today(), next: '', notes: '' }, x || {});
+  push({ form: true, html: () => `<div class="screen">${bar('Vaccination', isNew ? '' : `<button class="iconbtn" data-a="delHealth" data-k="vacc" data-id="${o.id}">${ic('trash')}</button>`)}
+    ${fld('Vaccine', inp('vc_n', o.name, 'list="vaccl" placeholder="e.g. MMR"'))}<datalist id="vaccl">${VACC_LIST.map(t => `<option value="${t}">`).join('')}</datalist>
+    <div class="two">${fld('Dose', inp('vc_d', o.dose, 'placeholder="e.g. 2nd dose"'))}${fld('Given on', inp('vc_g', o.date, 'type="date"'))}</div>
+    ${fld('Next dose due', inp('vc_x', o.next, 'type="date"'))}
+    ${fld('Notes', inp('vc_no', o.notes, 'placeholder="e.g. hospital, batch"'))}
+    <button class="btn" id="vc_ok">Save</button></div>`,
+    after: r => r.querySelector('#vc_ok').onclick = () => { if (!val(r, 'vc_n')) return toast('Enter the vaccine');
+      Object.assign(o, { name: val(r, 'vc_n'), dose: val(r, 'vc_d'), date: val(r, 'vc_g'), next: val(r, 'vc_x'), notes: val(r, 'vc_no') });
+      if (isNew) { o.id = uid(); H().vacc.push(o); } else Object.assign(x, o); commit(); toast('Saved'); } });
+}
+/* health items that are due (added to allDue) */
+function healthDue() {
+  const h = S.health, out = []; if (!h) return out;
+  for (const x of h.meds) if (x.refill && (!x.end || x.end >= today())) out.push({ key: 'hm' + x.id, title: `Refill ${x.name}`, sub: fmtD(x.refill), date: x.refill, days: daysTo(x.refill), icon: 'note', color: '#22c55e', src: 'hmed', id: x.id, auto: 1 });
+  for (const x of h.tests) if (x.next) out.push({ key: 'ht' + x.id, title: `${x.name} due`, sub: fmtD(x.next), date: x.next, days: daysTo(x.next), icon: 'doc', color: '#3b82f6', src: 'htest', id: x.id, auto: 1 });
+  for (const x of h.visits) if (x.follow && x.follow >= addDays(today(), -30)) out.push({ key: 'hv' + x.id, title: `Follow-up${x.doctor ? ' with ' + x.doctor : ''}`, sub: fmtD(x.follow), date: x.follow, days: daysTo(x.follow), icon: 'user', color: '#a855f7', src: 'hvisit', id: x.id, auto: 1 });
+  for (const x of h.policies) if (x.renew) out.push({ key: 'hp' + x.id, title: `${x.insurer} health policy renewal`, sub: fmtD(x.renew) + (x.premium ? ' · ' + inr(x.premium) : ''), date: x.renew, days: daysTo(x.renew), icon: 'shield', color: '#22c55e', src: 'hpol', id: x.id, auto: 1 });
+  for (const x of h.vacc) if (x.next) out.push({ key: 'hx' + x.id, title: `${x.name} vaccine due`, sub: fmtD(x.next), date: x.next, days: daysTo(x.next), icon: 'check', color: '#14b8a6', src: 'hvacc', id: x.id, auto: 1 });
+  return out;
+}
+
+/* Vaulty — house: properties, utility bills, repairs, appliances & warranties, property documents */
+const UTIL_TYPES = {
+  electricity: ['Electricity', 'drop', '#f5b301'], water: ['Water', 'drop', '#06b6d4'], gas: ['Gas (piped / cylinder)', 'fuel', '#f97316'], property_tax: ['Property tax', 'bank', '#a855f7'],
+  maintenance: ['Society maintenance', 'home', '#22c55e'], internet: ['Internet / broadband', 'phone', '#3b82f6'], dth: ['DTH / cable TV', 'play', '#ec4899'], rent: ['Rent', 'home', '#ef4444'], other: ['Other', 'dots', '#64748b'],
+};
+const UTIL_FREQ = { monthly: 'Every month', bimonthly: 'Every 2 months', quarterly: 'Every 3 months', halfyearly: 'Every 6 months', yearly: 'Every year' };
+const FREQ_M = { monthly: 1, bimonthly: 2, quarterly: 3, halfyearly: 6, yearly: 12 };
+const AS = { view: 'vehicles' };
+TABS.assets = () => `<div class="screen">
+  <div class="seg" style="margin-bottom:14px"><button data-a="asView" data-v="vehicles" class="${AS.view === 'vehicles' ? 'on' : ''}">${ic('car', 'sm')} Vehicles</button><button data-a="asView" data-v="house" class="${AS.view === 'house' ? 'on' : ''}">${ic('home', 'sm')} House</button></div>
+  ${(AS.view === 'house' ? houseTab() : TABS.vehicles()).replace(/^\s*<div class="screen">/, '').replace(/<\/div>\s*$/, '')}</div>`;
+TABS.assets.after = () => fillVPhotos($('#main'));
+ACT.asView = d => { AS.view = d.v; renderMain(); };
+
+function houseTab() {
+  const H_ = S.homes || [];
+  const due = allDue().filter(x => ['util', 'appl', 'prop'].includes(x.src)).slice(0, 6);
+  const yr = today().slice(0, 4);
+  const billSpend = S.tx.filter(t => t.src && t.src.util && t.date.startsWith(yr)).reduce((s, t) => s + num(t.amt), 0);
+  return `<div class="screen">
+    <div class="topbar"><div style="flex:1"><h1>House</h1><div class="sub">Property, bills, repairs, appliances</div></div><button class="fab" data-a="editHome" aria-label="Add property">${ic('plus')}</button></div>
+    ${H_.length ? H_.map(h => `<div class="card" data-a="openHome" data-id="${h.id}" style="cursor:pointer"><div class="vcard">${vImg({ photo: h.photo, type: 'house' }, 'vimg').replace(ic('car', 'lg'), ic('home', 'lg'))}
+      <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b style="font-size:17px">${esc(h.name)}</b>${ic('chev', 'sm')}</div><div class="small muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(h.address || '')}</div>
+      <div class="small" style="margin-top:6px">${h.own === 'rented' ? 'Rented' : 'Owned'}${num(h.value) ? ' · ' + inrc(h.value) : ''} · ${S.utils.filter(u => u.home === h.id).length} bills</div></div></div></div>`).join('')
+      : `<div class="card"><div class="empty">${ic('home')}<div>Add your house or flat (owned or rented) to keep its documents, bills, repairs and appliance warranties together.</div><button class="btn" style="margin-top:14px" data-a="editHome">Add property</button></div></div>`}
+    ${H_.length ? `<div class="qa" style="margin-top:4px"><button data-a="addUtilPick">${badge('drop', '#f5b301')}Add bill</button><button data-a="payUtilPick">${badge('check', '#22c55e')}Pay a bill</button><button data-a="addRepairPick">${badge('wrench', '#f97316')}Repair</button><button data-a="addApplPick">${badge('phone', '#3b82f6')}Appliance</button></div>
+      ${billSpend ? `<div class="card" style="margin-top:14px;display:flex;gap:12px;align-items:center">${badge('chart', '#3d9bff')}<div><div class="small muted">Bills paid in ${yr}</div><div style="font-size:22px;font-weight:800">${inr(billSpend)}</div></div></div>` : ''}
+      <div class="sec"><h2>Due</h2></div><div class="card tight">${due.length ? due.map(dueRow).join('') : '<div class="empty">No house bills or warranties due.</div>'}</div>` : ''}
+  </div>`;
+}
+function pickHome(cb) {
+  const H_ = S.homes || []; if (!H_.length) { toast('Add a property first'); return ACT.editHome({}); }
+  if (H_.length === 1) return cb(H_[0]);
+  modal(`<h3>Which property?</h3><div class="card tight" style="margin-top:12px">${H_.map(h => `<div class="row click" data-ph="${h.id}">${badge('home', '#22c55e')}<div class="main"><div class="t">${esc(h.name)}</div><div class="s">${esc(h.address || '')}</div></div></div>`).join('')}</div>`,
+    (el, close) => el.addEventListener('click', e => { const r = e.target.closest('[data-ph]'); if (r) { close(); cb(H_.find(h => h.id === r.dataset.ph)); } }));
+}
+ACT.addUtilPick = () => pickHome(h => utilForm(h));
+ACT.addRepairPick = () => pickHome(h => repairForm(h));
+ACT.addApplPick = () => pickHome(h => applForm(h));
+ACT.payUtilPick = () => {
+  const U = S.utils || []; if (!U.length) return ACT.addUtilPick();
+  modal(`<h3>Which bill?</h3><div class="card tight" style="margin-top:12px">${U.map(u => { const [l, i, c] = UTIL_TYPES[u.type] || UTIL_TYPES.other; return `<div class="row click" data-pu="${u.id}">${badge(i, c)}<div class="main"><div class="t">${esc(u.provider || l)}</div><div class="s">${l}${u.next ? ' · due ' + fmtDs(u.next) : ''}</div></div></div>`; }).join('')}</div>`,
+    (el, close) => el.addEventListener('click', e => { const r = e.target.closest('[data-pu]'); if (r) { close(); payUtil(r.dataset.pu); } }));
+};
+
+/* ---------- property ---------- */
+ACT.editHome = d => {
+  const h0 = d && d.id ? S.homes.find(x => x.id === d.id) : null; const isNew = !h0;
+  const o = Object.assign({ name: '', address: '', own: 'owned', bought: '', price: '', value: '', area: '', rent: '', landlord: '', landlordPhone: '', agreementEnd: '', deposit: '', notes: '' }, h0 || {});
+  const F_ = newFiles(o.photo ? [o.photo] : []);
+  push({ form: true, leave: () => leaveFiles(F_), html: () => `<div class="screen">${bar(isNew ? 'Add property' : 'Edit property', isNew ? '' : `<button class="iconbtn" data-a="delHome" data-id="${o.id}">${ic('trash')}</button>`)}
+    <div class="seg" id="hown"><button data-v="owned" class="${o.own !== 'rented' ? 'on' : ''}">Owned</button><button data-v="rented" class="${o.own === 'rented' ? 'on' : ''}">Rented</button></div>
+    ${fld('Name', inp('hm_n', o.name, 'placeholder="e.g. Home, Pune flat"'))}
+    ${fld('Address', `<textarea class="inp" id="hm_a" style="min-height:70px">${esc(o.address)}</textarea>`)}
+    <div id="h_owned" class="${o.own === 'rented' ? 'hidden' : ''}">
+      <div class="two">${fld('Bought on', inp('hm_b', o.bought, 'type="date"'))}${fld('Price paid (₹)', inp('hm_p', o.price, 'inputmode="decimal"'))}</div>
+      <div class="two">${fld('Current value (₹)', inp('hm_v', o.value, 'inputmode="decimal"'))}${fld('Area', inp('hm_ar', o.area, 'placeholder="e.g. 1,200 sq ft"'))}</div>
+      <p class="small muted" style="margin-top:-6px">The current value is counted in Net worth automatically.</p></div>
+    <div id="h_rented" class="${o.own === 'rented' ? '' : 'hidden'}">
+      <div class="two">${fld('Monthly rent (₹)', inp('hm_r', o.rent, 'inputmode="decimal"'))}${fld('Deposit paid (₹)', inp('hm_dp', o.deposit, 'inputmode="decimal"'))}</div>
+      <div class="two">${fld('Landlord', inp('hm_l', o.landlord))}${fld('Landlord phone', inp('hm_lp', o.landlordPhone, 'inputmode="tel"'))}</div>
+      ${fld('Rent agreement ends', inp('hm_ae', o.agreementEnd, 'type="date"'))}</div>
+    ${fld('Notes', `<textarea class="inp" id="hm_x" placeholder="e.g. society office number, parking slot">${esc(o.notes)}</textarea>`)}
+    <div class="field"><label>Photo (optional)</label><div id="filebox"></div></div>
+    <button class="btn" id="hm_ok">Save</button></div>`,
+    after: r => {
+      bindFiles(r, F_);
+      r.querySelector('#hown').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; o.own = b.dataset.v; r.querySelectorAll('#hown button').forEach(x => x.classList.toggle('on', x === b)); r.querySelector('#h_owned').classList.toggle('hidden', o.own === 'rented'); r.querySelector('#h_rented').classList.toggle('hidden', o.own !== 'rented'); };
+      r.querySelector('#hm_ok').onclick = async () => { if (!val(r, 'hm_n')) return toast('Give it a name');
+        Object.assign(o, { name: val(r, 'hm_n'), address: r.querySelector('#hm_a').value.trim(), bought: val(r, 'hm_b'), price: num(val(r, 'hm_p')) || '', value: num(val(r, 'hm_v')) || '', area: val(r, 'hm_ar'), rent: num(val(r, 'hm_r')) || '', deposit: num(val(r, 'hm_dp')) || '', landlord: val(r, 'hm_l'), landlordPhone: val(r, 'hm_lp'), agreementEnd: val(r, 'hm_ae'), notes: val(r, 'hm_x'), photo: F_.files[F_.files.length - 1] || '', upd: today() });
+        if (F_.files.length > 1) F_.removed.push(...F_.files.slice(0, -1));
+        S.homes = S.homes || []; if (isNew) { o.id = uid(); S.homes.push(o); } else Object.assign(h0, o); await finishFiles(F_); commit(); toast('Saved'); };
+    } });
+};
+ACT.delHome = async d => {
+  const h = S.homes.find(x => x.id === d.id);
+  if (!(await confirmBox(`Delete ${esc(h.name)}?`, 'Its bills, repairs and appliances are deleted too. Payments already in Money stay. Linked documents stay in Documents.'))) return;
+  await Store.delFiles([h.photo, ...S.repairs.filter(x => x.home === h.id).flatMap(x => x.files || []), ...S.appliances.filter(x => x.home === h.id).flatMap(x => x.files || [])].filter(Boolean));
+  S.utils = S.utils.filter(x => x.home !== h.id); S.repairs = S.repairs.filter(x => x.home !== h.id); S.appliances = S.appliances.filter(x => x.home !== h.id); S.docs.forEach(x => { if (x.home === h.id) x.home = ''; });
+  S.homes = S.homes.filter(x => x.id !== h.id); NAV.stack[NAV.stack.length - 1].view.leave = null; commit(2);
+};
+ACT.openHome = d => {
+  const id = d.id; let T = 'bills';
+  push({ html: () => {
+    const h = S.homes.find(x => x.id === id); if (!h) return `<div class="screen">${bar('Property')}<div class="empty">Deleted.</div></div>`;
+    const tabs = { bills: 'Bills', repairs: 'Repairs', appl: 'Appliances', docs: 'Documents', info: 'Details' }; let body = '';
+    if (T === 'bills') {
+      const U = S.utils.filter(u => u.home === id);
+      body = `<button class="btn" style="margin-bottom:14px" data-a="addUtil" data-id="${id}">${ic('plus')} Add a bill account</button>
+        <div class="card tight">${U.map(u => { const [l, i, c] = UTIL_TYPES[u.type] || UTIL_TYPES.other; const lastP = S.tx.filter(t => t.src && t.src.util === u.id).sort((a, b) => (b.date > a.date ? 1 : -1))[0];
+          return `<div class="row click" data-a="openUtil" data-id="${u.id}">${badge(i, c)}<div class="main"><div class="t">${esc(u.provider || l)}</div><div class="s">${l}${u.consumer ? ' · ' + esc(u.consumer) : ''}${lastP ? ' · last paid ' + inr(lastP.amt) : ''}</div></div>
+          ${u.next ? `<div class="r small"><span class="${dueCls(daysTo(u.next))}">${relDays(daysTo(u.next))}</span><div class="s">${fmtDs(u.next)}</div></div>` : ''}</div>`; }).join('') || '<div class="empty">Add electricity, water, gas, property tax, maintenance, internet: consumer numbers and due dates in one place.</div>'}</div>`;
+    } else if (T === 'repairs') {
+      const R = S.repairs.filter(x => x.home === id).sort((a, b) => (b.date > a.date ? 1 : -1));
+      body = `<button class="btn" style="margin-bottom:14px" data-a="addRepair" data-id="${id}">${ic('plus')} Add repair / maintenance</button>
+        <div class="card tight">${R.map(x => `<div class="row click" data-a="editRepair" data-id="${x.id}">${badge('wrench', '#f97316')}<div class="main"><div class="t">${esc(x.what)}</div><div class="s">${fmtD(x.date)}${x.vendor ? ' · ' + esc(x.vendor) : ''}${x.warranty ? ' · warranty to ' + fmtDs(x.warranty) : ''}</div></div><div class="r">${num(x.cost) ? inr(x.cost) : ''}</div></div>`).join('') || '<div class="empty">Plumbing, electrical, painting, pest control, waterproofing…</div>'}</div>
+        ${R.length ? `<div class="card" style="display:flex;gap:12px;align-items:center">${badge('chart', '#3d9bff')}<div><div class="small muted">Spent on repairs (all time)</div><div style="font-size:22px;font-weight:800">${inr(R.reduce((s, x) => s + num(x.cost), 0))}</div></div></div>` : ''}`;
+    } else if (T === 'appl') {
+      const A = S.appliances.filter(x => x.home === id);
+      body = `<button class="btn" style="margin-bottom:14px" data-a="addAppl" data-id="${id}">${ic('plus')} Add appliance</button>
+        <div class="card tight">${A.map(x => { const w = x.warranty ? daysTo(x.warranty) : null; return `<div class="row click" data-a="editAppl" data-id="${x.id}">${badge('phone', '#3b82f6')}<div class="main"><div class="t">${esc(x.name)}${x.brand ? ' · ' + esc(x.brand) : ''}</div><div class="s">${x.bought ? 'Bought ' + fmtD(x.bought) : ''}${x.service ? ' · service ' + fmtDs(x.service) : ''}</div></div>
+          <div class="r small">${w === null ? '' : w < 0 ? '<span class="muted">out of warranty</span>' : `<span class="${dueCls(w)}">warranty ${relDays(w).toLowerCase()}</span>`}</div></div>`; }).join('') || '<div class="empty">AC, fridge, washing machine, RO, TV, geyser… keep invoices and warranty dates handy.</div>'}</div>`;
+    } else if (T === 'docs') {
+      const D = S.docs.filter(x => x.home === id);
+      body = `<button class="btn" style="margin-bottom:14px" data-a="addHomeDoc" data-id="${id}">${ic('plus')} Add property document</button>
+        <div class="card tight">${D.map(docRow).join('') || '<div class="empty">Sale deed, registry, allotment letter, possession letter, rent agreement, tax receipts, society NOC…</div>'}</div>`;
+    } else {
+      body = `<div class="card tight">${[['Address', h.address], ['Type', h.own === 'rented' ? 'Rented' : 'Owned'], ['Bought on', h.bought && fmtD(h.bought)], ['Price paid', num(h.price) && inr(h.price)], ['Current value', num(h.value) && inr(h.value)], ['Area', h.area],
+        ['Monthly rent', num(h.rent) && inr(h.rent)], ['Deposit', num(h.deposit) && inr(h.deposit)], ['Landlord', [h.landlord, h.landlordPhone].filter(Boolean).join(' · ')], ['Agreement ends', h.agreementEnd && fmtD(h.agreementEnd)], ['Notes', h.notes]]
+        .filter(([, v]) => v).map(([k, v]) => `<div class="kv"><div class="main"><label>${k}</label><div class="v" style="white-space:pre-wrap">${esc(v)}</div></div></div>`).join('')}</div>
+        ${h.own === 'rented' && num(h.rent) && !(S.recurring || []).some(r => r.home === id) ? `<button class="btn ghost" data-a="rentRec" data-id="${id}">${ic('repeat')} Record rent every month automatically</button>` : ''}`;
+    }
+    return `<div class="screen">${bar(h.name, `<button class="iconbtn" data-a="editHome" data-id="${id}">${ic('edit')}</button>`, esc(h.own === 'rented' ? 'Rented' : 'Owned'))}
+      ${h.photo ? vImg(h, 'vimg', 'width:100%;height:160px;border-radius:18px;margin-bottom:14px') : ''}
+      <div class="chips">${Object.entries(tabs).map(([k, l]) => `<button class="chip ${T === k ? 'on' : ''}" data-ht="${k}">${l}</button>`).join('')}</div>${body}</div>`; },
+    after: r => { fillVPhotos(r); r.querySelector('.chips').addEventListener('click', e => { const b = e.target.closest('[data-ht]'); if (b) { T = b.dataset.ht; drawOverlay(NAV.stack.findIndex(o => o.el === r)); } }); } });
+};
+ACT.addHomeDoc = d => docForm(null, { cat: 'property', home: d.id });
+ACT.rentRec = d => { const h = S.homes.find(x => x.id === d.id); const t = parseD(today()); recForm(null, { type: 'exp', cat: 'household', sub: 'Rent', amt: h.rent, note: `Rent · ${h.name}`, freq: 'monthly', next: dayIn(t.getFullYear(), t.getMonth() + 1, 1), home: h.id }); };
+
+/* ---------- utility bill accounts ---------- */
+ACT.addUtil = d => utilForm(S.homes.find(h => h.id === d.id));
+ACT.openUtil = d => { const u = S.utils.find(x => x.id === d.id);
+  push({ html: () => { const U = S.utils.find(x => x.id === d.id); if (!U) return `<div class="screen">${bar('Bill')}<div class="empty">Deleted.</div></div>`; const [l, i, c] = UTIL_TYPES[U.type] || UTIL_TYPES.other;
+    const P = S.tx.filter(t => t.src && t.src.util === U.id).sort((a, b) => (b.date > a.date ? 1 : -1)); const yr = today().slice(0, 4);
+    const pts = [...P].reverse().slice(-12).map(t => ({ l: fmtDs(t.date), v: num(t.amt) }));
+    return `<div class="screen">${bar(U.provider || l, `<button class="iconbtn" data-a="editUtil" data-id="${U.id}">${ic('edit')}</button>`, l)}
+      <div class="card tight">${U.consumer ? `<div class="kv"><div class="main"><label>Consumer / account number</label><div class="v secret">${esc(U.consumer)}</div></div><button class="iconbtn" data-a="copy" data-t="${esc(U.consumer)}">${ic('copy')}</button></div>` : ''}
+        <div class="kv"><div class="main"><label>Next due</label><div class="v">${U.next ? `${fmtD(U.next)} <span class="small ${dueCls(daysTo(U.next))}">(${relDays(daysTo(U.next)).toLowerCase()})</span>` : 'Not set'}</div></div></div>
+        <div class="kv"><div class="main"><label>Billing</label><div class="v">${UTIL_FREQ[U.freq] || ''}${num(U.amt) ? ' · usually ' + inr(U.amt) : ''}</div></div></div>
+        ${U.notes ? `<div class="kv"><div class="main"><label>Notes</label><div class="v">${esc(U.notes)}</div></div></div>` : ''}</div>
+      <button class="btn" data-a="payUtil" data-id="${U.id}">${ic('check')} Record payment</button>
+      ${pts.length > 1 ? `<div class="sec"><h2>Bill history</h2></div><div class="card">${barChart(pts.map(p => ({ l: p.l.split(' ')[1] || p.l, v: p.v })), 110)}<div class="small muted" style="margin-top:8px">Paid in ${yr}: ${inr(P.filter(t => t.date.startsWith(yr)).reduce((s, t) => s + num(t.amt), 0))}</div></div>` : ''}
+      <div class="sec"><h2>Payments</h2></div><div class="card tight">${P.slice(0, 24).map(txRow).join('') || '<div class="empty">No payments recorded yet.</div>'}</div></div>`; } });
+};
+ACT.editUtil = d => { const u = S.utils.find(x => x.id === d.id); utilForm(S.homes.find(h => h.id === u.home), u); };
+function utilForm(h, u) {
+  const isNew = !u; const o = Object.assign({ type: 'electricity', provider: '', consumer: '', freq: 'monthly', next: '', amt: '', notes: '' }, u || {});
+  push({ form: true, html: () => `<div class="screen">${bar(isNew ? 'Add bill account' : 'Edit bill', isNew ? '' : `<button class="iconbtn" data-a="delUtil" data-id="${o.id}">${ic('trash')}</button>`, esc(h.name))}
+    ${catGrid(UTIL_TYPES, o.type, 'utype')}
+    ${fld('Provider', inp('ut_p', o.provider, 'placeholder="e.g. MSEDCL, Jal Board, Mahanagar Gas, Airtel"'))}
+    ${fld('Consumer / account / property ID', inp('ut_c', o.consumer, 'autocomplete="off"'))}
+    <div class="two">${fld('Billed', sel('ut_f', UTIL_FREQ, o.freq))}${fld('Usual amount (₹)', inp('ut_a', o.amt, 'inputmode="decimal"'))}</div>
+    ${fld('Next due date', inp('ut_n', o.next, 'type="date"'))}
+    ${fld('Notes', inp('ut_x', o.notes, 'placeholder="e.g. pay via BBPS in GPay"'))}
+    <button class="btn" id="ut_ok">Save</button></div>`,
+    after: r => { bindPicker(r, '#utype');
+      r.querySelector('#utype').addEventListener('pick', e => { if (isNew) r.querySelector('#ut_f').value = { property_tax: 'yearly', water: 'bimonthly' }[e.target.dataset.val] || 'monthly'; });
+      r.querySelector('#ut_ok').onclick = () => {
+        Object.assign(o, { home: h.id, type: r.querySelector('#utype').dataset.val, provider: val(r, 'ut_p'), consumer: val(r, 'ut_c'), freq: val(r, 'ut_f'), amt: num(val(r, 'ut_a')) || '', next: val(r, 'ut_n'), notes: val(r, 'ut_x') });
+        S.utils = S.utils || []; if (isNew) { o.id = uid(); S.utils.push(o); } else Object.assign(u, o); commit(); toast('Saved'); }; } });
+}
+ACT.delUtil = async d => { if (!(await confirmBox('Delete this bill account?', 'Payments already recorded stay in Money.'))) return; S.utils = S.utils.filter(x => x.id !== d.id); commit(2); };
+ACT.payUtil = d => payUtil(d.id);
+function payUtil(id) {
+  const u = S.utils.find(x => x.id === id); const [l] = UTIL_TYPES[u.type] || UTIL_TYPES.other; const h = S.homes.find(x => x.id === u.home);
+  modal(`<h3>Pay ${esc(u.provider || l)}</h3><p class="small muted">${esc(l)}${h ? ' · ' + esc(h.name) : ''}</p>
+    <div class="field" style="margin-top:12px"><label>Amount (₹)</label><input class="inp" id="up_a" inputmode="decimal" value="${num(u.amt) || ''}"></div>
+    <div class="two"><div class="field"><label>Paid on</label><input class="inp" type="date" id="up_d" value="${today()}"></div><div class="field"><label>Paid with</label>${paySelectHTML('up_p', payValueOf(null))}</div></div>
+    ${u.next ? `<p class="small muted">Next due moves from ${fmtD(u.next)} to ${fmtD(addMonths(u.next, FREQ_M[u.freq] || 1))}.</p>` : ''}
+    <button class="btn" id="up_ok">Save payment</button><button class="btn ghost" onclick="this.closest('.modal-bg').remove()">Cancel</button>`, (el, close) => {
+    bindPaySelect(el, 'up_p');
+    el.querySelector('#up_ok').onclick = async () => {
+      const amt = num(el.querySelector('#up_a').value); if (amt <= 0) return toast('Enter the amount');
+      const cat = u.type === 'rent' || u.type === 'maintenance' ? 'household' : 'bills';
+      S.tx.push({ id: uid(), type: 'exp', cat, sub: l, amt, date: el.querySelector('#up_d').value || today(), note: `${u.provider || l}${h ? ' · ' + h.name : ''}`, ...payResolve(el.querySelector('#up_p').value), files: [], src: { util: u.id } });
+      addSub('exp', cat, l);
+      if (u.next) { let n = addMonths(u.next, FREQ_M[u.freq] || 1); while (daysTo(n) < -20) n = addMonths(n, FREQ_M[u.freq] || 1); u.next = n; }
+      if (!num(u.amt)) u.amt = amt;
+      close(); await Store.saveNow(); refresh(); toast('Payment saved to Money');
+    };
+  });
+}
+/* ---------- repairs ---------- */
+ACT.addRepair = d => repairForm(S.homes.find(h => h.id === d.id));
+ACT.editRepair = d => { const x = S.repairs.find(y => y.id === d.id); repairForm(S.homes.find(h => h.id === x.home), x); };
+function repairForm(h, x) {
+  const isNew = !x; const o = Object.assign({ date: today(), what: '', vendor: '', vendorPhone: '', cost: '', warranty: '', notes: '', files: [] }, x || {}); const F_ = newFiles(o.files);
+  push({ form: true, leave: () => leaveFiles(F_), html: () => `<div class="screen">${bar(isNew ? 'Repair / maintenance' : 'Repair', isNew ? '' : `<button class="iconbtn" data-a="delRepair" data-id="${o.id}">${ic('trash')}</button>`, esc(h.name))}
+    ${fld('What was done', inp('rp_w', o.what, 'list="repl" placeholder="e.g. Bathroom leakage fixed"'))}<datalist id="repl">${['Plumbing', 'Electrical work', 'Painting', 'Pest control', 'Waterproofing', 'Carpentry', 'AC service', 'RO service', 'Deep cleaning', 'Tank cleaning', 'Inverter battery'].map(v => `<option value="${v}">`).join('')}</datalist>
+    <div class="two">${fld('Date', inp('rp_d', o.date, 'type="date"'))}${fld('Cost (₹)', inp('rp_c', o.cost, 'inputmode="decimal"'))}</div>
+    <div class="two">${fld('Done by', inp('rp_v', o.vendor))}${fld('Their phone', inp('rp_vp', o.vendorPhone, 'inputmode="tel"'))}</div>
+    ${fld('Work warranty until (optional)', inp('rp_wt', o.warranty, 'type="date"'))}
+    ${fld('Notes', `<textarea class="inp" id="rp_n">${esc(o.notes)}</textarea>`)}
+    <div class="field"><label>Bill / photos</label><div id="filebox"></div></div>
+    ${isNew ? `${tog('rp_m', 'Also add to Money', true, 'As a Household expense')}${fld('Paid with', paySelectHTML('rp_p', payValueOf(null)))}` : ''}
+    <button class="btn" id="rp_ok">Save</button></div>`,
+    after: r => { bindFiles(r, F_); bindToggles(r); if (isNew) bindPaySelect(r, 'rp_p'); r.querySelector('#rp_ok').onclick = async () => { if (!val(r, 'rp_w')) return toast('Describe the work');
+      Object.assign(o, { home: h.id, what: val(r, 'rp_w'), date: val(r, 'rp_d') || today(), cost: num(val(r, 'rp_c')) || '', vendor: val(r, 'rp_v'), vendorPhone: val(r, 'rp_vp'), warranty: val(r, 'rp_wt'), notes: val(r, 'rp_n'), files: F_.files });
+      if (isNew) { o.id = uid(); S.repairs.push(o); if (o.cost && isOn(r, 'rp_m')) { S.tx.push({ id: uid(), type: 'exp', cat: 'household', sub: 'Repairs', amt: o.cost, date: o.date, note: `${o.what} · ${h.name}`, ...payResolve(val(r, 'rp_p')), files: [], src: { repair: o.id } }); addSub('exp', 'household', 'Repairs'); } }
+      else Object.assign(x, o); await finishFiles(F_); commit(); toast('Saved'); }; } });
+}
+ACT.delRepair = async d => { if (!(await confirmBox('Delete this repair?', 'Its expense in Money stays.'))) return; const x = S.repairs.find(y => y.id === d.id); await Store.delFiles(x.files); S.repairs = S.repairs.filter(y => y.id !== d.id); NAV.stack[NAV.stack.length - 1].view.leave = null; commit(); };
+/* ---------- appliances & warranties ---------- */
+ACT.addAppl = d => applForm(S.homes.find(h => h.id === d.id));
+ACT.editAppl = d => { const x = S.appliances.find(y => y.id === d.id); applForm(S.homes.find(h => h.id === x.home), x); };
+function applForm(h, x) {
+  const isNew = !x; const o = Object.assign({ name: '', brand: '', model: '', serial: '', bought: today(), price: '', seller: '', warranty: '', service: '', care: '', notes: '', files: [] }, x || {}); const F_ = newFiles(o.files);
+  push({ form: true, leave: () => leaveFiles(F_), html: () => `<div class="screen">${bar(isNew ? 'Add appliance' : 'Appliance', isNew ? '' : `<button class="iconbtn" data-a="delAppl" data-id="${o.id}">${ic('trash')}</button>`, esc(h.name))}
+    <div class="two">${fld('Appliance', inp('ap_n', o.name, 'list="appl" placeholder="e.g. Split AC"'))}${fld('Brand', inp('ap_b', o.brand, 'placeholder="e.g. Voltas"'))}</div>
+    <datalist id="appl">${['Air conditioner', 'Refrigerator', 'Washing machine', 'Water purifier (RO)', 'Television', 'Geyser', 'Microwave', 'Chimney', 'Inverter', 'Laptop', 'Mobile phone', 'Air cooler', 'Dishwasher', 'Vacuum cleaner'].map(v => `<option value="${v}">`).join('')}</datalist>
+    <div class="two">${fld('Model', inp('ap_m', o.model))}${fld('Serial number', inp('ap_s', o.serial, 'autocomplete="off"'))}</div>
+    <div class="two">${fld('Bought on', inp('ap_d', o.bought, 'type="date"'))}${fld('Price (₹)', inp('ap_p', o.price, 'inputmode="decimal"'))}</div>
+    ${fld('Bought from', inp('ap_sl', o.seller, 'placeholder="e.g. Croma, Amazon"'))}
+    <div class="two">${fld('Warranty ends', inp('ap_w', o.warranty, 'type="date"'))}${fld('Next service', inp('ap_sv', o.service, 'type="date"'))}</div>
+    <div class="chips" style="margin-top:-6px">${[1, 2, 5].map(n => `<button type="button" class="chip" data-wy="${n}">warranty ${n} yr</button>`).join('')}</div>
+    ${fld('Service centre / customer care', inp('ap_c', o.care, 'inputmode="tel"'))}
+    <div class="field"><label>Invoice / warranty card</label><div id="filebox"></div></div>
+    ${fld('Notes', inp('ap_x', o.notes))}
+    <button class="btn" id="ap_ok">Save</button></div>`,
+    after: r => { bindFiles(r, F_);
+      r.querySelectorAll('[data-wy]').forEach(b => (b.onclick = () => (r.querySelector('#ap_w').value = addDays(addMonths(val(r, 'ap_d') || today(), 12 * +b.dataset.wy), -1))));
+      r.querySelector('#ap_ok').onclick = async () => { if (!val(r, 'ap_n')) return toast('Name the appliance');
+        Object.assign(o, { home: h.id, name: val(r, 'ap_n'), brand: val(r, 'ap_b'), model: val(r, 'ap_m'), serial: val(r, 'ap_s'), bought: val(r, 'ap_d'), price: num(val(r, 'ap_p')) || '', seller: val(r, 'ap_sl'), warranty: val(r, 'ap_w'), service: val(r, 'ap_sv'), care: val(r, 'ap_c'), notes: val(r, 'ap_x'), files: F_.files });
+        if (isNew) { o.id = uid(); S.appliances.push(o); } else Object.assign(x, o); await finishFiles(F_); commit(); toast('Saved'); }; } });
+}
+ACT.delAppl = async d => { if (!(await confirmBox('Delete appliance?', 'Its invoice files are deleted too.'))) return; const x = S.appliances.find(y => y.id === d.id); await Store.delFiles(x.files); S.appliances = S.appliances.filter(y => y.id !== d.id); NAV.stack[NAV.stack.length - 1].view.leave = null; commit(); };
+function houseDue() {
+  const out = [];
+  for (const u of S.utils || []) if (u.next) { const [l, i, c] = UTIL_TYPES[u.type] || UTIL_TYPES.other; out.push({ key: 'u' + u.id, title: `${u.provider || l} bill`, sub: `${l}${num(u.amt) ? ' · ~' + inr(u.amt) : ''} · ${fmtD(u.next)}`, date: u.next, days: daysTo(u.next), icon: i, color: c, src: 'util', id: u.id, auto: 1 }); }
+  for (const a of S.appliances || []) {
+    if (a.warranty && daysTo(a.warranty) >= -1 && daysTo(a.warranty) <= 120) out.push({ key: 'aw' + a.id, title: `${a.name} warranty ends`, sub: fmtD(a.warranty), date: a.warranty, days: daysTo(a.warranty), icon: 'shield', color: '#3b82f6', src: 'appl', id: a.id, auto: 1 });
+    if (a.service) out.push({ key: 'as' + a.id, title: `${a.name} service`, sub: fmtD(a.service), date: a.service, days: daysTo(a.service), icon: 'wrench', color: '#3b82f6', src: 'appl', id: a.id, auto: 1 });
+  }
+  for (const h of S.homes || []) if (h.own === 'rented' && h.agreementEnd) out.push({ key: 'ha' + h.id, title: `${h.name} rent agreement ends`, sub: fmtD(h.agreementEnd), date: h.agreementEnd, days: daysTo(h.agreementEnd), icon: 'doc', color: '#ef4444', src: 'prop', id: h.id, auto: 1 });
+  return out;
+}
+
+/* Vaulty — payslips & pension slips: read PDFs on the phone, check totals, analyse deductions over time */
+const PAY_GLOSS = {
+  BPAY: ['Basic pay', 'pay'], BP: ['Basic pay', 'pay'], BASIC: ['Basic pay', 'pay'], DA: ['Dearness allowance', 'pay'], MSP: ['Military service pay', 'pay'],
+  HRA: ['House rent allowance', 'allow'], TPTA: ['Transport allowance', 'allow'], TA: ['Transport allowance', 'allow'], TPTADA: ['DA on transport allowance', 'allow'],
+  TECI: ['Technical allowance (tier I)', 'allow'], TECII: ['Technical allowance (tier II)', 'allow'], DRESALW: ['Dress allowance', 'allow'], CEA: ['Children education allowance', 'allow'],
+  DSOP: ['DSOP fund', 'save'], GPF: ['GPF', 'save'], EPF: ['EPF', 'save'], PF: ['Provident fund', 'save'], VPF: ['Voluntary PF', 'save'], NPS: ['NPS', 'save'],
+  AGIF: ['AGIF (group insurance)', 'ins'], CGEGIS: ['Group insurance (CGEGIS)', 'ins'], GIS: ['Group insurance', 'ins'], PLI: ['Postal life insurance', 'ins'], LIC: ['LIC premium', 'ins'], CGHS: ['CGHS', 'ins'],
+  ITAX: ['Income tax', 'tax'], IT: ['Income tax', 'tax'], TDS: ['Income tax (TDS)', 'tax'], EHCESS: ['Health & education cess', 'tax'], CESS: ['Cess', 'tax'], PTAX: ['Professional tax', 'tax'], SURCH: ['Surcharge', 'tax'],
+  ELEC: ['Electricity', 'home'], WATER: ['Water charges', 'home'], LF: ['Licence fee (quarters)', 'home'], RENT: ['Rent', 'home'], FURN: ['Furniture hire', 'home'], CONS: ['Conservancy', 'home'],
+  ETKT: ['E-ticket recovery', 'recov'], TADA: ['TA/DA recovery', 'recov'], PENALINT: ['Penal interest', 'recov'], MESS: ['Mess bill', 'recov'],
+  'BASIC PENSION': ['Basic pension', 'pay'], DR: ['Dearness relief', 'pay'], COMMUTATION: ['Commutation recovery', 'recov'],
+};
+const PAY_GROUPS = { tax: ['Income tax', 'percent', '#ef4444'], save: ['Provident fund / savings', 'bank', '#22c55e'], ins: ['Insurance', 'shield', '#3b82f6'], home: ['Quarters: electricity, water, rent', 'home', '#f5b301'], recov: ['Recoveries & advances', 'repeat', '#a855f7'], other: ['Other deductions', 'dots', '#64748b'] };
+const codeKey = c => String(c || '').toUpperCase().replace(/\s*\(\d+\)\s*$/, '').trim();
+function codeInfo(code) {
+  const k = codeKey(code); const own = (S.payCodes || {})[k]; if (own) return [own.l || k, own.g || 'other'];
+  if (PAY_GLOSS[k]) return PAY_GLOSS[k];
+  if (k.startsWith('ARR-')) { const b = codeInfo(k.slice(4)); return ['Arrears: ' + b[0], b[1]]; }
+  return [k, 'other'];
+}
+const codeLabel = c => { const [l] = codeInfo(c); const k = codeKey(c); return l === k ? k : `${l} (${k})`; };
+
+/* ---------- PDF reading (pdf.js, loaded only when needed) ---------- */
+let PDFJS = null;
+async function loadPdfJs() {
+  if (PDFJS) return PDFJS;
+  const lib = await import(new URL('pdf.min.js', location.href).href);
+  lib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.js', location.href).href;
+  return (PDFJS = lib);
+}
+async function pdfRows(buf, askPw) {
+  const lib = await loadPdfJs(); let password; let doc;
+  for (let tries = 0; ; tries++) {
+    try { doc = await lib.getDocument({ data: new Uint8Array(buf.slice(0)), password, isEvalSupported: false }).promise; break; }
+    catch (e) { if (e.name === 'PasswordException' && tries < 3) { password = await askPw(tries > 0); if (password === null) throw new Error('cancelled'); continue; } throw e; }
+  }
+  const pages = [];
+  for (let i = 1; i <= Math.min(doc.numPages, 8); i++) {
+    const tc = await (await doc.getPage(i)).getTextContent(); const rows = {};
+    for (const it of tc.items) { if (!it.str || !it.str.trim()) continue; const y = Math.round(it.transform[5] / 3) * 3; (rows[y] = rows[y] || []).push({ x: it.transform[4], s: it.str.trim() }); }
+    pages.push(Object.keys(rows).map(Number).sort((a, b) => b - a).map(y => ({ y, cells: rows[y].sort((a, b) => a.x - b.x) })));
+  }
+  return { pages, password };
+}
+const isNum = s => /^-?[\d,]+(\.\d{1,2})?$/.test(s) && /\d/.test(s);
+const rowText = r => r.cells.map(c => c.s).join(' ');
+function parsePayslip(pages, fileName = '') {
+  const p1 = pages[0] || []; const all = pages.map(rows => rows.map(rowText).join('\n')).join('\n');
+  const out = { items: [], gross: 0, ded: 0, net: 0, warn: [] };
+  // month
+  let m = /(?:statement of account for|for the month(?: of)?|pay ?slip for|month)\s*[:\-]?\s*(\d{1,2})\s*[\/\-]\s*(\d{4})/i.exec(all);
+  if (m) out.month = `${m[2]}-${pad(+m[1])}`;
+  else if ((m = /(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,\-']*(\d{4})/i.exec(all))) out.month = `${m[2]}-${pad(MON.findIndex(x => x.toLowerCase() === m[1].toLowerCase()) + 1)}`;
+  else if ((m = /(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[_\s-]*(\d{4})/i.exec(fileName))) out.month = `${m[2]}-${pad(MON.findIndex(x => x.toLowerCase() === m[1].toLowerCase()) + 1)}`;
+  out.kind = /pension/i.test(all.slice(0, 600)) ? 'pension' : 'salary';
+  out.source = /Controller of Defence Accounts \(Officers\)/i.test(all) ? 'PCDA(O) Pune' : /Controller of Defence Accounts/i.test(all) ? 'CDA' : /SPARSH/i.test(all) ? 'SPARSH' : '';
+  // two columns: find the header row naming earnings and deductions
+  let hi = p1.findIndex(r => /earning|credit|payment/i.test(rowText(r)) && /deduction|debit|recover/i.test(rowText(r)));
+  let splitX = null;
+  if (hi >= 0) {
+    const dc = p1[hi].cells.find(c => /deduction|debit|recover/i.test(c.s)); const ec = p1[hi].cells.find(c => /earning|credit|payment/i.test(c.s));
+    splitX = dc.x - 20;
+    // a "Description" row just below gives a better column edge
+    for (let j = hi + 1; j < Math.min(hi + 4, p1.length); j++) { const ds = p1[j].cells.filter(c => /description|particulars|head/i.test(c.s)); if (ds.length >= 2) { splitX = ds[1].x - 25; hi = j; break; } }
+    if (ec && dc.x <= ec.x) splitX = null;
+  }
+  const side = cells => { const nums = cells.filter(c => isNum(c.s)); const lab = cells.filter(c => !isNum(c.s)).map(c => c.s).join(' ').trim(); return lab && nums.length ? { c: lab, a: num(nums[nums.length - 1].s) } : null; };
+  if (splitX !== null) {
+    for (let j = hi + 1; j < p1.length; j++) {
+      const r = p1[j], t = rowText(r), nt = p1[j + 1] ? rowText(p1[j + 1]) : '';
+      if (/^(description|amount|raiSa|ivavarNa)/i.test(t)) continue;
+      const L = r.cells.filter(c => c.x < splitX), R = r.cells.filter(c => c.x >= splitX);
+      if (/gross|total|kuula/i.test(t) || /^(gross|total)/i.test(nt)) {
+        const ln = L.filter(c => isNum(c.s)), rn = R.filter(c => isNum(c.s));
+        if (ln.length) out.gross = num(ln[ln.length - 1].s); if (rn.length) out.ded = num(rn[rn.length - 1].s);
+        if (out.gross || out.ded) break; else continue;
+      }
+      const a = side(L), b = side(R); if (a) out.items.push({ ...a, k: 'e' }); if (b) out.items.push({ ...b, k: 'd' });
+    }
+  } else {   // single list: keep label/amount pairs, classify later in review
+    for (const r of p1) { const t = rowText(r); if (/gross|total|net/i.test(t)) continue; const s = side(r.cells); if (s && s.c.length <= 40) out.items.push({ ...s, k: /tax|pf|fund|insur|recover|deduct|loan|cess|fee/i.test(s.c) ? 'd' : 'e' }); }
+    out.warn.push('Could not tell earnings from deductions automatically. Please check each line.');
+    const g = /gross (?:pay|salary|earnings)[^\d]*([\d,]+)/i.exec(all); if (g) out.gross = num(g[1]);
+    const d = /total deductions?[^\d]*([\d,]+)/i.exec(all); if (d) out.ded = num(d[1]);
+  }
+  const n = /net (?:remittance|pay|salary|amount|payable|credited)[^\d]*?(?:rs\.?|₹)?\s*([\d,]+)/i.exec(all); if (n) out.net = num(n[1]);
+  // totals check
+  const se = out.items.filter(i => i.k === 'e').reduce((s, i) => s + i.a, 0), sd = out.items.filter(i => i.k === 'd').reduce((s, i) => s + i.a, 0);
+  out.ok = !!out.items.length && (!out.gross || Math.abs(se - out.gross) < 1) && (!out.ded || Math.abs(sd - out.ded) < 1) && (!out.net || Math.abs(se - sd - out.net) < 1);
+  if (out.items.length && !out.ok) out.warn.push(`Lines add up to earnings ${inr(se)} / deductions ${inr(sd)}, but the slip says ${inr(out.gross)} / ${inr(out.ded)}. Please check.`);
+  if (!out.gross) out.gross = se; if (!out.ded) out.ded = sd; if (!out.net) out.net = out.gross - out.ded;
+  // extras: tax, provident fund, next increment
+  const line = re => { for (const rows of pages) for (const r of rows) { const t = rowText(r); if (re.test(t)) { const ns = t.match(/-?[\d,]{3,}(?:\.\d+)?/g); if (ns) return num(ns[ns.length - 1]); } } return null; };
+  const ay = /Assessment Year\s*(\d{4}-\d{2,4})/i.exec(all);
+  const tax = { ay: ay ? ay[1] : '', regime: /New Tax Regime/i.test(all) ? 'New' : /Old Tax Regime/i.test(all) ? 'Old' : '', taxable: line(/Net Taxable Income/i), payable: line(/Total Tax Payable/i), deducted: line(/Income Tax Deducted/i), cess: line(/Cess Deducted/i) };
+  if (tax.payable || tax.deducted) out.tax = tax;
+  const pfName = (/(DSOP|GPF|EPF|CPF)\s*FUND/i.exec(all) || [])[1]; const close = line(/Closing Balance/i);
+  if (pfName && close) { const asOf = /FUND FOR THE CURRENT YEAR UPTO\s*(\d\d)\/(\d\d)\/(\d{4})/i.exec(all); out.pf = { name: pfName.toUpperCase(), closing: close, asOf: asOf ? `${asOf[3]}-${asOf[2]}-${asOf[1]}` : '' }; }
+  const inc = /Next Increment Date\s*:?\s*(\d\d)\/(\d\d)\/(\d{4})/i.exec(all); if (inc) out.incr = `${inc[3]}-${inc[2]}-${inc[1]}`;
+  return out;
+}
+
+/* ---------- import PDFs (one or many) ---------- */
+const askPdfPw = (fname) => again => askText(again ? 'Wrong password, try again' : 'Password for this PDF', { type: 'password', label: fname, note: 'Used only to open the file here. It is not stored.' });
+ACT.payImport = async () => {
+  const fl = await pickFiles({ accept: 'application/pdf', multiple: true }); if (!fl.length) return;
+  toast(`Reading ${fl.length} payslip${fl.length > 1 ? 's' : ''}…`, 4000);
+  const res = [];
+  for (const f of fl) {
+    try { const buf = await f.arrayBuffer(); const { pages } = await pdfRows(buf, askPdfPw(f.name)); const p = parsePayslip(pages, f.name); p.file = f; p.fname = f.name; res.push(p); }
+    catch (e) { res.push({ fname: f.name, error: e.message === 'cancelled' ? 'Skipped (no password)' : e.message && /pdf\.min|import|module/i.test(e.message) ? 'PDF reader not available offline yet. Open Vaulty once with internet.' : "Couldn't read this PDF" }); }
+  }
+  payBatch(res);
+};
+function payBatch(res) {
+  const good = res.filter(r => !r.error);
+  push({ form: true, html: () => `<div class="screen">${bar('Check payslips', '', `${good.length} of ${res.length} read`)}
+    ${res.map((r, i) => r.error ? `<div class="card" style="display:flex;gap:12px;align-items:center">${badge('alert', '#ef4444')}<div><b>${esc(r.fname)}</b><div class="small bad">${esc(r.error)}</div></div></div>` : `
+      <div class="card" data-pi="${i}">
+        <div style="display:flex;gap:10px;align-items:center"><input type="checkbox" data-on ${r.skip ? '' : 'checked'} style="width:22px;height:22px">
+          <div style="flex:1"><b>${r.month ? monthLabel(r.month) : 'Month not found'}</b> <span class="small muted">${r.kind === 'pension' ? 'Pension' : 'Salary'}${r.source ? ' · ' + esc(r.source) : ''}</span>
+          <div class="small ${r.ok ? 'good' : 'warn'}">${r.ok ? '✓ Totals match the slip' : '⚠ Needs a check'}${(S.payslips || []).some(x => x.month === r.month && x.kind === r.kind) ? ' · <span class="warn">replaces the one saved for this month</span>' : ''}</div></div>
+          <button class="link" data-rev="${i}">Review</button></div>
+        <div class="stat3" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px"><div style="display:block;padding:8px"><span class="small muted">Gross</span><b style="font-size:14px">${inr(r.gross)}</b></div><div style="display:block;padding:8px"><span class="small muted">Deductions</span><b style="font-size:14px">${inr(r.ded)}</b></div><div style="display:block;padding:8px"><span class="small muted">Net</span><b style="font-size:14px" class="good">${inr(r.net)}</b></div></div>
+        ${r.warn.length ? `<div class="small warn" style="margin-top:8px">${r.warn.map(esc).join('<br>')}</div>` : ''}</div>`).join('')}
+    ${good.length ? `${tog('pb_money', 'Add net pay to Money as income', true, 'Skipped for months where a matching salary entry already exists')}<button class="btn" id="pb_ok">${ic('check')} Save selected</button>` : ''}</div>`,
+    after: r => {
+      bindToggles(r);
+      r.querySelectorAll('.card[data-pi]').forEach(c => { const x = res[+c.dataset.pi]; c.querySelector('[data-on]').onchange = e => (x.skip = !e.target.checked); });
+      r.addEventListener('click', e => { const b = e.target.closest('[data-rev]'); if (b) { const x = res[+b.dataset.rev]; payForm(null, x, upd => { Object.assign(x, upd, { ok: true, warn: [] }); drawOverlay(NAV.stack.findIndex(o => o.el === r)); }); } });
+      const ok = r.querySelector('#pb_ok'); if (ok) ok.onclick = async () => {
+        const toMoney = isOn(r, 'pb_money'); let n = 0, linked = 0;
+        for (const x of res) { if (x.error || x.skip) continue; if (!x.month) { toast(`Set the month for ${x.fname}`); return; } const fid = x.file ? (await ingest([x.file]))[0] : null; const k = await savePayslip(x, fid ? [fid] : [], toMoney); n++; if (k === 'linked') linked++; }
+        MS.view = 'pay'; await Store.saveNow(); closeAll(); NAV.tab = 'money'; renderMain();
+        toast(`Saved ${n} payslip${n === 1 ? '' : 's'}${linked ? ` · ${linked} matched existing salary entries` : ''}`, 3500);
+      };
+    } });
+}
+async function savePayslip(x, files, toMoney) {
+  S.payslips = S.payslips || [];
+  const old = S.payslips.find(p => p.month === x.month && p.kind === (x.kind || 'salary'));
+  const rec = { id: old ? old.id : uid(), month: x.month, kind: x.kind || 'salary', source: x.source || '', items: x.items.map(i => ({ c: i.c, a: num(i.a), k: i.k })), gross: num(x.gross), ded: num(x.ded), net: num(x.net), tax: x.tax || null, pf: x.pf || null, incr: x.incr || '', files: [...(old ? old.files || [] : []), ...files], txId: old ? old.txId : '' };
+  if (old && files.length && old.files && old.files.length) { await Store.delFiles(old.files); rec.files = files; }
+  if (old) Object.assign(old, rec); else S.payslips.push(rec);
+  let result = 'saved';
+  if (toMoney && rec.net > 0) {
+    const tx = rec.txId && S.tx.find(t => t.id === rec.txId);
+    if (tx) tx.amt = rec.net;
+    else {
+      const cat = rec.kind === 'pension' ? ensureIncCat('Pension') : 'salary'; const from = rec.month + '-01', to = addDays(monthEndOf(rec.month), 12);
+      const match = S.tx.find(t => t.type === 'inc' && t.date >= from && t.date <= to && Math.abs(num(t.amt) - rec.net) < 1);
+      if (match) { rec.txId = match.id; result = 'linked'; }
+      else { const t = { id: uid(), type: 'inc', cat, amt: rec.net, date: monthEndOf(rec.month), note: `${rec.kind === 'pension' ? 'Pension' : 'Salary'} ${monthLabel(rec.month)}${rec.source ? ' · ' + rec.source : ''}`, pay: 'Net banking', acct: '', files: [], src: { payslip: rec.id } }; S.tx.push(t); rec.txId = t.id; }
+    }
+  }
+  return result;
+}
+function ensureIncCat(label) { const e = Object.entries(INC_CATS).find(([, c]) => c[0] === label); if (e) return e[0]; const k = 'c_' + label.toLowerCase(); S.cats.inc[k] = { l: label, i: 'rupee', c: '#14b8a6' }; applyCats(); return k; }
+
+/* ---------- add / edit one payslip (also used to review a parsed one) ---------- */
+const LINKS = [['DA', ['BPAY', 'MSP']], ['TPTADA', ['TPTA']], ['EHCESS', ['ITAX']]];   // value follows these codes at last month's rate
+function payForm(p, parsed, onDone) {
+  const isNew = !p;
+  const L = [...(S.payslips || [])].sort((a, b) => (b.month > a.month ? 1 : -1)); const last = L[0];
+  let o;
+  if (p) o = JSON.parse(JSON.stringify(p));
+  else if (parsed) o = { month: parsed.month || '', kind: parsed.kind || 'salary', source: parsed.source || '', items: parsed.items.map(i => ({ ...i })), tax: parsed.tax, pf: parsed.pf, incr: parsed.incr, files: [] };
+  else o = last ? { month: shiftMonth(last.month, 1), kind: last.kind, source: last.source, items: last.items.filter(i => !/^ARR-/i.test(codeKey(i.c))).map(i => ({ ...i })), files: [] } : { month: shiftMonth(curMonth(), -1), kind: 'salary', source: '', items: [{ c: 'BPAY', a: '', k: 'e' }, { c: 'DA', a: '', k: 'e' }, { c: 'ITAX', a: '', k: 'd' }], files: [] };
+  const base = last && !p && !parsed ? last : null;   // for "follow" calculations
+  const rate = {}; const manual = new Set();
+  if (base) for (const [c, from] of LINKS) { const v = base.items.find(i => codeKey(i.c) === c); const s = from.reduce((t, f) => t + num((base.items.find(i => codeKey(i.c) === f) || {}).a), 0); if (v && s) rate[c] = num(v.a) / s; }
+  const F_ = newFiles(o.files || []);
+  const tot = () => { const e = o.items.filter(i => i.k === 'e').reduce((s, i) => s + num(i.a), 0), d = o.items.filter(i => i.k === 'd').reduce((s, i) => s + num(i.a), 0); return { e, d, n: e - d }; };
+  const rowsHTML = k => o.items.map((it, i) => it.k !== k ? '' : `<div style="display:grid;grid-template-columns:minmax(0,1fr) 110px 34px;gap:6px;align-items:center;margin-bottom:6px" data-ii="${i}">
+      <div style="min-width:0"><input class="inp" data-f="c" value="${esc(it.c)}" style="height:42px;font-size:14px;text-transform:uppercase"><div class="small dim" style="margin:2px 0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(codeInfo(it.c)[0] !== codeKey(it.c) ? codeInfo(it.c)[0] : '')}${rate[codeKey(it.c)] && !manual.has(codeKey(it.c)) ? ' · <span class="good">auto</span>' : ''}${base && !/^ARR/.test(codeKey(it.c)) ? (() => { const b = base.items.find(x => codeKey(x.c) === codeKey(it.c) && x.k === it.k); return b && num(b.a) !== num(it.a) ? ` · was ${inr(b.a)}` : ''; })() : ''}</div></div>
+      <input class="inp" data-f="a" value="${it.a}" inputmode="decimal" style="height:42px;text-align:right">
+      <button type="button" class="iconbtn" data-x="${i}" style="width:34px;height:42px">${ic('close', 'sm')}</button></div>`).join('');
+  push({ form: true, leave: () => leaveFiles(F_), html: () => { const t = tot(); const daR = rate.DA ? (rate.DA * 100).toFixed(1) : '';
+    return `<div class="screen">${bar(isNew ? (parsed ? 'Review payslip' : 'Add payslip') : 'Edit payslip', isNew || parsed ? '' : `<button class="iconbtn" data-a="delPay" data-id="${p.id}">${ic('trash')}</button>`)}
+    ${base ? `<div class="banner info">${ic('repeat')}<div>Copied from ${monthLabel(base.month)}. Change only what's different. DA, DA on transport and cess recalculate at last month's rate.</div></div>` : ''}
+    <div class="seg" id="pk2"><button data-v="salary" class="${o.kind !== 'pension' ? 'on' : ''}">Salary</button><button data-v="pension" class="${o.kind === 'pension' ? 'on' : ''}">Pension</button></div>
+    <div class="two">${fld('Month', `<input class="inp" type="month" id="py_m" value="${esc(o.month)}">`)}${fld('From', inp('py_s', o.source, 'placeholder="e.g. PCDA(O), employer"'))}</div>
+    ${rate.DA ? `<div class="field"><label>DA rate (% of ${['BPAY', 'MSP'].filter(c => o.items.some(i => codeKey(i.c) === c)).join(' + ')})</label><input class="inp" id="py_dar" inputmode="decimal" value="${daR}"></div>` : ''}
+    <div class="sec" style="margin-top:4px"><h2 style="font-size:15px" class="good">Earnings</h2><span class="small">${inr(t.e)}</span></div><div id="py_e">${rowsHTML('e')}</div><button type="button" class="btn ghost" data-add="e" style="padding:9px;font-size:14px">${ic('plus', 'sm')} Earning</button>
+    <div class="sec"><h2 style="font-size:15px" class="bad">Deductions</h2><span class="small">${inr(t.d)}</span></div><div id="py_d">${rowsHTML('d')}</div><button type="button" class="btn ghost" data-add="d" style="padding:9px;font-size:14px">${ic('plus', 'sm')} Deduction</button>
+    <div class="card" style="margin-top:14px"><div style="display:flex;justify-content:space-between"><span class="muted">Gross</span><b id="py_te">${inr(t.e)}</b></div><div style="display:flex;justify-content:space-between;margin-top:4px"><span class="muted">Deductions</span><b id="py_td">${inr(t.d)}</b></div>
+      <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:18px"><span>Net pay</span><b class="good" id="py_tn">${inr(t.n)}</b></div></div>
+    ${!parsed ? `<div class="field"><label>Payslip PDF (optional)</label><div id="filebox"></div></div>` : ''}
+    ${!parsed && isNew ? tog('py_money', 'Add net pay to Money as income', true) : ''}
+    <button class="btn" id="py_ok">${parsed ? 'Use these figures' : 'Save payslip'}</button></div>`; },
+    after: r => {
+      if (!parsed) bindFiles(r, F_); bindToggles(r);
+      const redrawTotals = () => { const t = tot(); r.querySelector('#py_te').textContent = inr(t.e); r.querySelector('#py_td').textContent = inr(t.d); r.querySelector('#py_tn').textContent = inr(t.n); };
+      const readRows = () => r.querySelectorAll('[data-ii]').forEach(row => { const i = +row.dataset.ii; o.items[i].c = row.querySelector('[data-f="c"]').value.trim().toUpperCase(); o.items[i].a = row.querySelector('[data-f="a"]').value.trim(); });
+      const follow = () => {
+        for (const [c, from] of LINKS) { if (!rate[c] || manual.has(c)) continue; const it = o.items.find(i => codeKey(i.c) === c); if (!it) continue;
+          const s = from.reduce((t, f) => t + num((o.items.find(i => codeKey(i.c) === f) || {}).a), 0); it.a = String(Math.round(s * rate[c]));
+          const inp_ = r.querySelector(`[data-ii="${o.items.indexOf(it)}"] [data-f="a"]`); if (inp_ && document.activeElement !== inp_) inp_.value = it.a; }
+      };
+      const redraw = () => { const i = NAV.stack.findIndex(x => x.el === r); const sc = r.scrollTop; drawOverlay(i); r.scrollTop = sc; };
+      r.addEventListener('input', e => {
+        const row = e.target.closest('[data-ii]');
+        if (row) { readRows(); const c = codeKey(o.items[+row.dataset.ii].c); if (e.target.dataset.f === 'a' && rate[c]) manual.add(c); follow(); redrawTotals(); }
+        if (e.target.id === 'py_dar') { const v = num(e.target.value) / 100; if (v > 0) { rate.DA = v; if (rate.TPTADA) rate.TPTADA = v; manual.delete('DA'); manual.delete('TPTADA'); follow(); redrawTotals(); } }
+      });
+      r.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.f === 'c') { readRows(); redraw(); } });
+      r.querySelector('#pk2').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; o.kind = b.dataset.v; r.querySelectorAll('#pk2 button').forEach(x => x.classList.toggle('on', x === b)); };
+      r.addEventListener('click', e => {
+        const a = e.target.closest('[data-add]'); if (a) { readRows(); o.items.push({ c: '', a: '', k: a.dataset.add }); redraw(); const ins = r.querySelectorAll(`#py_${a.dataset.add} [data-f="c"]`); ins[ins.length - 1].focus(); return; }
+        const x = e.target.closest('[data-x]'); if (x) { readRows(); o.items.splice(+x.dataset.x, 1); redraw(); }
+      });
+      r.querySelector('#py_ok').onclick = async () => {
+        readRows(); o.month = val(r, 'py_m'); o.source = val(r, 'py_s'); if (!o.month) return toast('Pick the month');
+        o.items = o.items.filter(i => i.c && num(i.a)); if (!o.items.length) return toast('Add at least one line');
+        const t = tot(); Object.assign(o, { gross: t.e, ded: t.d, net: t.n });
+        if (parsed) { pop(); onDone && onDone(o); return; }
+        if (isNew && (S.payslips || []).some(x => x.month === o.month && x.kind === o.kind) && !(await confirmBox('Replace?', `A ${o.kind} slip for ${monthLabel(o.month)} is already saved.`, 'Replace', false))) return;
+        await finishFiles(F_);
+        const res = await savePayslip(o, F_.files.filter(f => !(p && (p.files || []).includes(f))), isNew ? isOn(r, 'py_money') : !!(p && p.txId));
+        if (p && res) { const rec = S.payslips.find(x => x.id === p.id); if (rec) rec.files = F_.files; }
+        MS.view = 'pay'; commit(); toast('Payslip saved');
+      };
+    } });
+}
+ACT.payAdd = () => payForm(null);
+ACT.delPay = async d => {
+  const p = S.payslips.find(x => x.id === d.id);
+  if (!(await confirmBox('Delete this payslip?', p.txId ? 'Its salary entry in Money stays; delete that separately if needed.' : ''))) return;
+  await Store.delFiles(p.files); S.payslips = S.payslips.filter(x => x.id !== d.id); NAV.stack[NAV.stack.length - 1].view.leave = null; commit(2);
+};
+
+/* ---------- Money → Pay view: analysis for the selected period ---------- */
+function moneyPay() {
+  const all = S.payslips || []; const kinds = [...new Set(all.map(p => p.kind))];
+  MS.payKind = kinds.includes(MS.payKind) ? MS.payKind : (kinds[0] || 'salary');
+  const L = all.filter(p => p.kind === MS.payKind && p.month >= MS.P.from.slice(0, 7) && p.month <= MS.P.to.slice(0, 7)).sort((a, b) => (a.month > b.month ? 1 : -1));
+  const head = `<div class="two" style="margin-bottom:12px"><button class="btn" style="padding:12px;font-size:14px;margin:0" data-a="payImport">${ic('upload', 'sm')} Add payslip PDFs</button><button class="btn ghost" style="padding:12px;font-size:14px;margin:0" data-a="payAdd">${ic('edit', 'sm')} Enter manually</button></div>
+    ${kinds.length > 1 ? `<div class="chips">${kinds.map(k => `<button class="chip ${MS.payKind === k ? 'on' : ''}" data-a="payKind" data-v="${k}">${k === 'pension' ? 'Pension' : 'Salary'}</button>`).join('')}</div>` : ''}`;
+  if (!all.length) return head + `<div class="card"><div class="empty">${ic('doc')}<div>Add your monthly payslips or pension slips (PDF). Vaulty reads them on this phone, checks the totals, and shows where your deductions go.</div></div></div>`;
+  if (!L.length) return head + `<div class="card"><div class="empty">No ${MS.payKind} slips in ${esc(periodLabel(MS.P))}. Use the period picker above.</div></div>`;
+  const G = L.reduce((s, p) => s + p.gross, 0), D = L.reduce((s, p) => s + p.ded, 0), N = L.reduce((s, p) => s + p.net, 0);
+  const byCode = {}; L.forEach(p => p.items.forEach(i => { const k = i.k + '|' + codeKey(i.c); (byCode[k] = byCode[k] || { k: i.k, c: codeKey(i.c), sum: 0, n: 0 }); byCode[k].sum += num(i.a); byCode[k].n++; }));
+  const dedCodes = Object.values(byCode).filter(x => x.k === 'd').sort((a, b) => b.sum - a.sum), earnCodes = Object.values(byCode).filter(x => x.k === 'e').sort((a, b) => b.sum - a.sum);
+  const groups = {}; dedCodes.forEach(x => { const g = codeInfo(x.c)[1] in PAY_GROUPS ? codeInfo(x.c)[1] : 'other'; (groups[g] = groups[g] || { sum: 0, codes: [] }); groups[g].sum += x.sum; groups[g].codes.push(x); });
+  const latest = L[L.length - 1], prev = L[L.length - 2];
+  const changes = []; if (prev) { const pm = {}; prev.items.forEach(i => (pm[i.k + '|' + codeKey(i.c)] = num(i.a)));
+    latest.items.forEach(i => { const k = i.k + '|' + codeKey(i.c); const a = num(i.a), b = pm[k]; if (b === undefined) changes.push([i, 'new', a]); else if (a !== b) changes.push([i, a > b ? 'up' : 'down', a - b]); delete pm[k]; });
+    Object.entries(pm).forEach(([k, v]) => changes.push([{ k: k[0], c: k.slice(2) }, 'gone', -v])); }
+  const home = groups.home;
+  const T = latest.tax, pf = [...L].reverse().find(p => p.pf);
+  const monthsLeft = T && T.ay ? Math.max(0, +T.ay.slice(0, 4) * 12 + 3 - (parseD(latest.month + '-01').getFullYear() * 12 + parseD(latest.month + '-01').getMonth() + 1)) : 0;
+  const codeRow = x => { const [l, g] = codeInfo(x.c); const col = x.k === 'e' ? '#22c55e' : (PAY_GROUPS[g] || PAY_GROUPS.other)[2]; const base = x.k === 'e' ? G : D;
+    return `<div class="row click" data-a="payCode" data-c="${esc(x.c)}" data-k="${x.k}"><div class="main"><div class="t">${esc(l === x.c ? x.c : l)}</div><div class="s">${esc(l === x.c ? 'tap to name this code' : x.c)} · ${x.n} of ${L.length} months</div><div class="prog"><i style="width:${(x.sum / base) * 100}%;background:${col}"></i></div></div><div class="r">${inr(x.sum)}<div class="s">${Math.round((x.sum / base) * 100)}%</div></div></div>`; };
+  return head + `
+    <div class="card"><div class="small muted">${MS.payKind === 'pension' ? 'Pension' : 'Pay'} · ${esc(periodLabel(MS.P))} · ${L.length} slip${L.length > 1 ? 's' : ''}</div>
+      <div class="stat3" style="grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0 14px"><div style="display:block;padding:9px"><span class="small muted">Gross</span><b style="font-size:15px">${inrc(G)}</b></div><div style="display:block;padding:9px"><span class="small muted">Deductions</span><b style="font-size:15px" class="bad">${inrc(D)}</b><span class="small dim">${Math.round((D / G) * 100)}% of gross</span></div><div style="display:block;padding:9px"><span class="small muted">In hand</span><b style="font-size:15px" class="good">${inrc(N)}</b></div></div>
+      ${groups.save ? `<div class="small muted" style="margin:-6px 0 12px">${inrc(groups.save.sum)} of the deductions is your own savings (${groups.save.codes.map(x => x.c).join(', ')}). Without it, deductions are ${Math.round(((D - groups.save.sum) / G) * 100)}% of gross.</div>` : ''}
+      ${L.length > 1 ? barChart(L.map(p => ({ l: MON[+p.month.slice(5) - 1].slice(0, L.length > 8 ? 1 : 3), v: p.net, cur: p === latest }))) + '<div class="small muted" style="margin-top:6px">Net pay by month</div>' : ''}</div>
+    ${home ? `<div class="card" style="border-color:rgba(245,158,11,.4)"><div style="display:flex;gap:12px;align-items:center">${badge('home', '#f5b301', 'lg')}<div style="flex:1"><b>Quarters: electricity, water, rent</b><div class="small muted">${home.codes.map(x => `${codeInfo(x.c)[0]} ${inr(x.sum)} (${x.n}×)`).join(' · ')}</div></div><b style="font-size:18px">${inr(home.sum)}</b></div>
+      <div class="small muted" style="margin-top:8px">Deducted in ${[...new Set(L.filter(p => p.items.some(i => codeInfo(i.c)[1] === 'home')).map(p => MON[+p.month.slice(5) - 1]))].join(', ')}. Usually billed every few months, so a month without it isn't missing data.</div></div>` : ''}
+    <div class="sec"><h2>Where deductions go</h2></div>
+    <div class="card tight">${Object.entries(groups).sort((a, b) => b[1].sum - a[1].sum).map(([g, v]) => { const [l, i, c] = PAY_GROUPS[g]; return `<div class="row">${badge(i, c)}<div class="main"><div class="t">${l}</div><div class="prog"><i style="width:${(v.sum / D) * 100}%;background:${c}"></i></div></div><div class="r">${inr(v.sum)}<div class="s">${Math.round((v.sum / D) * 100)}%</div></div></div>`; }).join('')}</div>
+    <div class="sec"><h2>Deductions by head</h2><span class="small muted">tap for trend</span></div><div class="card tight">${dedCodes.map(codeRow).join('')}</div>
+    ${T ? `<div class="sec"><h2>Income tax · AY ${esc(T.ay)}</h2></div><div class="card">${T.regime ? `<div class="small muted">${T.regime} regime · as per ${monthLabel(latest.month)} slip</div>` : ''}
+      <div class="stat3" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px"><div style="display:block;padding:9px"><span class="small muted">Tax for year</span><b style="font-size:15px">${inrc(T.payable)}</b></div><div style="display:block;padding:9px"><span class="small muted">Deducted so far</span><b style="font-size:15px">${inrc(num(T.deducted) + num(T.cess))}</b></div><div style="display:block;padding:9px"><span class="small muted">Still to go</span><b style="font-size:15px" class="warn">${inrc(Math.max(0, num(T.payable) - num(T.deducted) - num(T.cess)))}</b>${monthsLeft ? `<span class="small dim">~${inrc(Math.max(0, num(T.payable) - num(T.deducted) - num(T.cess)) / monthsLeft)}/month</span>` : ''}</div></div>
+      ${T.taxable ? `<div class="small muted" style="margin-top:8px">Taxable income ${inr(T.taxable)}</div>` : ''}</div>` : ''}
+    ${pf ? `<div class="card" style="display:flex;gap:12px;align-items:center">${badge('bank', '#22c55e')}<div style="flex:1"><div class="small muted">${esc(pf.pf.name)} balance${pf.pf.asOf ? ' on ' + fmtD(pf.pf.asOf) : ''}</div><div style="font-size:22px;font-weight:800">${inr(pf.pf.closing)}</div><div class="small muted">Counted in Net worth</div></div></div>` : ''}
+    ${changes.length ? `<div class="sec"><h2>${monthLabel(latest.month)} vs ${monthLabel(prev.month)}</h2></div><div class="card tight">${changes.map(([i, t, d]) => `<div class="row"><div class="main"><div class="t">${esc(codeInfo(i.c)[0])}</div><div class="s">${i.k === 'e' ? 'Earning' : 'Deduction'} · ${t === 'new' ? 'new this month' : t === 'gone' ? (i.k === 'e' ? 'not paid this month' : 'not deducted this month') : t === 'up' ? 'went up' : 'went down'}</div></div><div class="r ${(i.k === 'e') === (d > 0) ? 'good' : 'bad'}">${d > 0 ? '+' : '−'}${inr(Math.abs(d))}</div></div>`).join('')}</div>` : ''}
+    <div class="sec"><h2>Earnings by head</h2></div><div class="card tight">${earnCodes.map(codeRow).join('')}</div>
+    ${latest.incr ? `<p class="small muted">Next increment: ${fmtD(latest.incr)}</p>` : ''}
+    <div class="sec"><h2>Slips</h2></div><div class="card tight">${[...L].reverse().map(p => `<div class="row click" data-a="openPay" data-id="${p.id}">${badge('doc', '#3b82f6')}<div class="main"><div class="t">${monthLabel(p.month)}</div><div class="s">Gross ${inr(p.gross)} · deductions ${inr(p.ded)}${(p.files || []).length ? ' · 📎' : ''}</div></div><div class="r good">${inr(p.net)}</div></div>`).join('')}</div>`;
+}
+ACT.payKind = d => { MS.payKind = d.v; renderMain(); };
+ACT.openPay = d => {
+  push({ html: () => { const p = (S.payslips || []).find(x => x.id === d.id); if (!p) return `<div class="screen">${bar('Payslip')}<div class="empty">Deleted.</div></div>`;
+    const col = k => p.items.filter(i => i.k === k).map(i => `<div class="kv"><div class="main"><div class="v">${esc(codeInfo(i.c)[0])}</div><div class="small dim">${esc(codeKey(i.c))}</div></div><b>${inr(i.a)}</b></div>`).join('');
+    return `<div class="screen">${bar(monthLabel(p.month), `<button class="iconbtn" data-a="editPay" data-id="${p.id}">${ic('edit')}</button>`, `${p.kind === 'pension' ? 'Pension' : 'Salary'}${p.source ? ' · ' + esc(p.source) : ''}`)}
+      <div class="card"><div style="display:flex;justify-content:space-between"><span class="muted">Gross</span><b>${inr(p.gross)}</b></div><div style="display:flex;justify-content:space-between;margin-top:4px"><span class="muted">Deductions</span><b class="bad">${inr(p.ded)}</b></div><div style="display:flex;justify-content:space-between;margin-top:8px;font-size:19px"><span>Net</span><b class="good">${inr(p.net)}</b></div></div>
+      <div class="sec"><h2 class="good" style="font-size:15px">Earnings</h2></div><div class="card tight">${col('e')}</div>
+      <div class="sec"><h2 class="bad" style="font-size:15px">Deductions</h2></div><div class="card tight">${col('d')}</div>
+      ${(p.files || []).length ? `<div class="files">${p.files.map(f => `<div class="thumb" data-fid="${f}" data-a="viewFile" data-id="${f}"></div>`).join('')}</div>` : ''}</div>`; },
+    after: r => fillThumbs(r) });
+};
+ACT.editPay = d => payForm(S.payslips.find(x => x.id === d.id));
+ACT.payCode = d => {
+  const c = d.c, k = d.k;
+  push({ html: () => { const L = (S.payslips || []).filter(p => p.kind === MS.payKind).sort((a, b) => (a.month > b.month ? 1 : -1)).slice(-24);
+    const pts = L.map(p => ({ l: MON[+p.month.slice(5) - 1].slice(0, L.length > 12 ? 1 : 3), v: p.items.filter(i => i.k === k && codeKey(i.c) === c).reduce((s, i) => s + num(i.a), 0) }));
+    const [l, g] = codeInfo(c); const tot = pts.reduce((s, x) => s + x.v, 0);
+    return `<div class="screen">${bar(l === c ? c : l, `<button class="iconbtn" data-a="nameCode" data-c="${esc(c)}">${ic('edit')}</button>`, esc(c))}
+      <div class="card"><div class="small muted">Last ${L.length} months</div><div class="big">${inr(tot)}</div><div class="small muted">${pts.filter(x => x.v).length} months with this ${k === 'e' ? 'earning' : 'deduction'}</div>${barChart(pts, 120)}</div>
+      <div class="card tight">${[...L].reverse().map((p, i) => { const v = pts[pts.length - 1 - i].v; return `<div class="row"><div class="main"><div class="t">${monthLabel(p.month)}</div></div><div class="r">${v ? inr(v) : '<span class="dim">—</span>'}</div></div>`; }).join('')}</div></div>`; } });
+};
+ACT.nameCode = async d => {
+  const c = d.c; const [l, g] = codeInfo(c);
+  modal(`<h3>Name "${esc(c)}"</h3><div class="field" style="margin-top:12px"><label>What it is</label><input class="inp" id="nc_l" value="${esc(l === c ? '' : l)}" placeholder="e.g. Ration money"></div>
+    <div class="field"><label>Group (for deductions)</label>${sel('nc_g', { pay: 'Pay', allow: 'Allowance', ...Object.fromEntries(Object.entries(PAY_GROUPS).map(([k, v]) => [k, v[0]])) }, g)}</div>
+    <button class="btn" id="nc_ok">Save</button><button class="btn ghost" onclick="this.closest('.modal-bg').remove()">Cancel</button>`, (el, close) => {
+    el.querySelector('#nc_ok').onclick = async () => { S.payCodes = S.payCodes || {}; S.payCodes[c] = { l: el.querySelector('#nc_l').value.trim() || c, g: el.querySelector('#nc_g').value }; close(); await Store.saveNow(); refresh(); };
+  });
+};
 
 /* boot */
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) {
