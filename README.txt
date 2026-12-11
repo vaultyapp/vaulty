@@ -1,8 +1,9 @@
-VAULTY v1.2  (designed by SM)
+VAULTY v1.4  (designed by SM)
 Your life. One secure place.
 
 WHAT'S IN THIS FOLDER
   index.html            the whole app (works offline)
+  jspdf.umd.min.js      makes the PDF summaries (jsPDF, MIT licence)
   sw.js                 makes it work offline after the first open
   manifest.json         lets phones install it like an app
   icon-*.png            app icons
@@ -39,6 +40,11 @@ ADDING FROM SMS / EMAIL
   It learns: change a category once and the same merchant is filed that way next time.
   Vaulty never reads your messages by itself. Only what you paste or share.
 
+FINGERPRINT / FACE ID
+  Settings -> Fingerprint / Face ID unlock. Creates a "Vaulty unlock" passkey on the phone.
+  The PIN always keeps working. Needs a recent Android (Chrome, Google Password Manager)
+  or iPhone (iOS 18 or later); on older phones Vaulty says it's not available.
+
 IMPORTANT FOR EVERY USER
   - Data lives only on that phone, encrypted with the user's 6-digit PIN.
   - A forgotten PIN cannot be recovered by anyone. Only a backup file helps.
@@ -46,6 +52,5 @@ IMPORTANT FOR EVERY USER
     (Drive, pen drive, email to self). It needs the backup password to open.
   - Clearing browser/site data or uninstalling the app deletes the vault.
   - Saving a card's CVV is optional and at the user's own risk.
-  - Personal records only. No official or classified material.
 
-Includes fflate 0.8.2 (MIT licence, Arjun Barrett) for reading .xlsx files.
+Includes fflate 0.8.2 (MIT) for reading .xlsx files and jsPDF 4.2.1 (MIT) for PDF summaries.
