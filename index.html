@@ -157,7 +157,8 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 .brand{display:flex;align-items:center;gap:10px}
 .brand b{font-size:30px;font-weight:800;letter-spacing:-.5px}
 .tag{color:var(--muted);font-size:13px;margin-top:4px}
-.dots{display:flex;gap:14px;margin:30px 0 8px}
+.dots{display:flex;justify-content:center;gap:14px;margin:30px 0 8px}
+.modal .keypad{margin:12px auto 0!important;width:max-content}
 .dots i{width:14px;height:14px;border-radius:50%;border:2px solid #5d6f92}
 .dots i.f{background:var(--accent2);border-color:var(--accent2)}
 .dots.shake{animation:shake .35s}
@@ -225,7 +226,8 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 <script>'use strict';
 /* Vaulty — core: utilities, icons, encrypted storage, navigation, lock screen.
    Everything stays on this device. No network calls. designed by SM */
-const APP_VER = '1.4';
+const APP_VER = '1.4.1';
+let SWREG = null, NEWVER = '';
 
 /* ================= utilities ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -995,6 +997,7 @@ TABS.home = () => {
       <button class="iconbtn" data-a="tab" data-t="reminders" aria-label="Reminders" style="position:relative">${ic('bell')}${overdue ? '<i style="position:absolute;top:8px;right:9px;width:8px;height:8px;border-radius:50%;background:#ef4444"></i>' : ''}</button>
       <button class="avatar" data-a="settings" aria-label="Settings">${esc(ini)}</button></div>
     <div class="hero"><h2>${greet}${S.profile.name ? ', ' + esc(S.profile.name.split(' ')[0]) : ''} 👋</h2><div class="muted">Organise. Track. Stay in control.</div></div>
+    ${NEWVER ? `<div class="banner info" data-a="updatePrompt" style="cursor:pointer">${ic('download')}<div style="flex:1"><b>Update available: v${esc(NEWVER)}.</b> Tap to update. Your data stays as it is.</div></div>` : ''}
     ${needBackup ? `<div class="banner">${ic('alert')}<div style="flex:1"><b>Time for a backup.</b> ${S.settings.lastBackup ? 'Last one was ' + fmtD(S.settings.lastBackup) + '.' : "You haven't made one yet."} If this phone is lost, a backup is the only way back.</div><button class="link" data-a="backup" style="color:var(--warn)">Back up</button></div>` : ''}
     <div class="card" data-a="tab" data-t="money" style="cursor:pointer">
       <div style="display:flex;justify-content:space-between"><span style="font-weight:600">${MONTHS[new Date().getMonth()]} spending</span><span class="link">View all ${ic('chev', 'sm')}</span></div>
@@ -2035,7 +2038,7 @@ ACT.settings = () => push({
     <div class="sec"><h2>Security</h2></div>
     <div class="card tight">
       <div class="row click" data-a="lockNow">${badge('lock', '#3d9bff')}<div class="main"><div class="t">Lock now</div></div></div>
-      <div class="row click" data-a="bioToggle">${badge('user', '#22c55e')}<div class="main"><div class="t">Fingerprint / Face ID unlock</div><div class="s">${Store.meta && Store.meta.bio ? 'On · PIN still works' : 'Off · uses a passkey on this phone'}</div></div><span class="sw ${Store.meta && Store.meta.bio ? 'on' : ''}"></span></div>
+      <div class="row click" data-a="bioToggle">${badge('user', '#22c55e')}<div class="main"><div class="t">Fingerprint / Face ID unlock</div><div class="s">${Store.meta && Store.meta.bio ? (Store.meta.bio.mode === 'quick' ? 'Quick unlock on · PIN still works' : 'On · PIN still works') : 'Off · uses a passkey on this phone'}</div></div><span class="sw ${Store.meta && Store.meta.bio ? 'on' : ''}"></span></div>
       <div class="row click" data-a="changePin">${badge('key', '#a855f7')}<div class="main"><div class="t">Change PIN</div></div>${ic('chev', 'sm')}</div>
       <div class="row">${badge('clock', '#14b8a6')}<div class="main"><div class="t">Auto-lock after</div><div class="s">Also locks 30 s after you leave the app</div></div>
         <select class="inp" style="width:110px;padding:8px 30px 8px 10px" id="al_sel">${[1, 2, 5].map(m => `<option value="${m}" ${S.settings.autolock === m ? 'selected' : ''}>${m} min</option>`).join('')}</select></div>
@@ -2056,6 +2059,11 @@ ACT.settings = () => push({
       <div class="row click" data-a="installHelp">${badge('phone', '#3d9bff')}<div class="main"><div class="t">Install on your phone</div><div class="s">${isStandalone() ? 'Installed ✓' : 'Not installed yet'}</div></div>${ic('chev', 'sm')}</div>
       <div class="row click" data-a="privacy">${badge('shield', '#22c55e')}<div class="main"><div class="t">How your data is protected</div></div>${ic('chev', 'sm')}</div>
     </div>
+    <div class="sec"><h2>App</h2></div>
+    <div class="card tight">
+      <div class="row">${badge('info', '#3d9bff')}<div class="main"><div class="t">Version</div><div class="s">Vaulty v${APP_VER}${NEWVER ? ` · <span class="good">v${esc(NEWVER)} available</span>` : ''}</div></div></div>
+      <div class="row click" data-a="${NEWVER ? 'updatePrompt' : 'checkUpdate'}">${badge('repeat', '#22c55e')}<div class="main"><div class="t">${NEWVER ? 'Update now' : 'Check for updates'}</div><div class="s">Downloads the latest app. Your data is not touched.</div></div>${ic('chev', 'sm')}</div>
+    </div>
     <div class="sec"><h2>Danger zone</h2></div>
     <button class="btn danger" data-a="wipeAll">${ic('trash')} Erase everything on this phone</button>
     <div style="text-align:center;margin-top:26px">${LOGO(30)}<div class="small dim" style="margin-top:6px;letter-spacing:.5px">VAULTY v${APP_VER} · designed by SM</div></div>
@@ -2065,7 +2073,7 @@ ACT.settings = () => push({
 ACT.setName = async () => { const n = await askText('Your name', { value: S.profile.name }); if (n !== null) { S.profile.name = n.trim(); Store.save(); refresh(); } };
 ACT.lockNow = () => lockNow();
 ACT.privacy = () => modal(`<h3>How your data is protected</h3><ul class="note" style="padding-left:18px">
-  <li>Vaulty has <b>no server, no account and no analytics</b>. It never connects to the internet after it is installed.</li>
+  <li>Vaulty has <b>no server, no account and no analytics</b>. After installing, the only thing it ever fetches is a tiny version file to check for app updates. It never sends anything.</li>
   <li>Everything, including photos and PDFs, is encrypted with AES-256-GCM. The data key is itself locked with your PIN (PBKDF2, 600,000 rounds) and, if you turn it on, with a fingerprint / Face ID passkey. The PIN itself is never stored.</li>
   <li>After 5 wrong PINs the app makes you wait, and the wait doubles with each further miss.</li>
   <li><b>Honest limit:</b> a 6-digit PIN has only a million combinations. Someone who copies this phone's storage could eventually guess it with a powerful computer. Keep your phone's own screen lock on; it's the first line of defence.</li>
@@ -3240,21 +3248,35 @@ ACT.pdfSummary = async () => {
   await shareOrDownload(doc.output('blob'), `Vaulty-summary-${periodLabel(P).replace(/[^\w-]+/g, '-')}.pdf`);
 };
 
-/* Vaulty — fingerprint / Face ID unlock using a passkey with the WebAuthn PRF extension.
-   The passkey releases a secret only after the phone checks your fingerprint or face; that secret unlocks a second copy of the data key.
-   Nothing leaves the phone except what the phone's own passkey manager does (it may sync the passkey to your Google / Apple account). */
-const BIO_SALT_LEN = 32;
+/* Vaulty — fingerprint / Face ID unlock with a passkey.
+   Best mode ("secure"): the passkey's PRF secret, released only after Face ID / fingerprint, unlocks a copy of the data key.
+   Fallback ("quick") for phones whose passkey manager has no PRF: Face ID / fingerprint is checked by the passkey, then a
+   device key kept inside this app's storage unlocks the data key. Stops casual access, but is weaker than the PIN against
+   someone who extracts the phone's storage. The user chooses it knowingly. */
 async function bioSupported() {
   if (!window.PublicKeyCredential || !navigator.credentials) return false;
-  try { if (PublicKeyCredential.getClientCapabilities) { const c = await PublicKeyCredential.getClientCapabilities(); if (c && c['extension:prf'] === false) return false; } } catch { }
   try { return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch { return false; }
 }
-async function prfKey(first) { return crypto.subtle.importKey('raw', first, 'AES-GCM', false, ['encrypt', 'decrypt']); }
+const prfKey = first => crypto.subtle.importKey('raw', first, 'AES-GCM', false, ['encrypt', 'decrypt']);
+const tapStep = (title, text, btn) => new Promise(res => {
+  const m = modal(`<h3>${title}</h3><p class="note">${text}</p><button class="btn" id="ts_ok">${ic('user')} ${btn}</button><button class="btn ghost" id="ts_no">Cancel</button>`, (el, close) => {
+    el.querySelector('#ts_ok').onclick = () => { close(); res(true); };   // the tap itself lets Safari show Face ID
+    el.querySelector('#ts_no').onclick = () => { close(); res(false); };
+  });
+  m.addEventListener('click', e => { if (e.target === m) res(false); });
+});
+async function bioAssert(credId, salt) {
+  const pk = { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: credId }], userVerification: 'required', timeout: 60000 };
+  if (salt) pk.extensions = { prf: { eval: { first: salt } } };
+  const a = await navigator.credentials.get({ publicKey: pk });
+  const ad = new Uint8Array(a.response.authenticatorData); const uv = !!(ad[32] & 0x04);
+  const r = a.getClientExtensionResults ? a.getClientExtensionResults() : {};
+  return { uv, first: r.prf && r.prf.results && r.prf.results.first };
+}
 async function bioEnrol() {
   if (!DEK_RAW) return 'Unlock Vaulty first';
-  if (!(await bioSupported())) return "This phone or browser doesn't support fingerprint / Face ID for web apps. Keep using your PIN.";
-  const salt = crypto.getRandomValues(new Uint8Array(BIO_SALT_LEN));
-  let cred;
+  if (!(await bioSupported())) return "This phone doesn't offer fingerprint / Face ID to web apps. Keep using your PIN.";
+  const salt = crypto.getRandomValues(new Uint8Array(32)); let cred;
   PICKING = true;
   try {
     cred = await navigator.credentials.create({ publicKey: {
@@ -3262,49 +3284,90 @@ async function bioEnrol() {
       challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, timeout: 60000,
       extensions: { prf: { eval: { first: salt } } } } });
-  } catch (e) { PICKING = false; return e.name === 'NotAllowedError' ? 'Cancelled.' : "Couldn't set it up on this phone: " + e.message; }
-  let ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+  } catch (e) { PICKING = false; return e.name === 'NotAllowedError' ? 'Cancelled, or the phone blocked it. Try again and approve the Face ID / fingerprint prompt.' : "Couldn't set it up: " + e.message; }
+  const credId = new Uint8Array(cred.rawId);
+  const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
   let first = ext.prf && ext.prf.results && ext.prf.results.first;
-  if (!first) {
-    if (!(ext.prf && ext.prf.enabled)) { PICKING = false; return "This phone's passkey manager can't release the unlock secret (PRF), so fingerprint unlock isn't available here. Keep using your PIN."; }
-    try { first = await bioGetSecret(new Uint8Array(cred.rawId), salt); } catch (e) { PICKING = false; return "Couldn't finish setup: " + e.message; }
+  // iPhone and some Androids release the secret only on a separate confirmation, started by a fresh tap
+  if (!first && !(ext.prf && ext.prf.enabled === false)) {
+    PICKING = false;
+    if (!(await tapStep('One more step', 'Confirm once more so Vaulty can finish linking Face ID / fingerprint to your vault.', 'Confirm with Face ID / fingerprint'))) return 'Cancelled.';
+    PICKING = true;
+    try { const r = await bioAssert(credId, salt); first = r.first; } catch (e) { PICKING = false; return e.name === 'NotAllowedError' ? 'Cancelled.' : "Couldn't finish: " + e.message; }
   }
-  setTimeout(() => (PICKING = false), 1500);
-  const k = await prfKey(first);
-  Store.meta.bio = { credId: b64(cred.rawId), salt: b64(salt), wrap: await encBuf(k, DEK_RAW), on: today() };
-  await IDB.put('kv', 'meta', Store.meta);
-  return true;
-}
-async function bioGetSecret(credId, salt) {
-  const a = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: credId }],
-    userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: salt } } } } });
-  const r = a.getClientExtensionResults(); const f = r.prf && r.prf.results && r.prf.results.first;
-  if (!f) throw new Error('no secret returned');
-  return f;
+  if (first) {
+    Store.meta.bio = { mode: 'secure', credId: b64(credId), salt: b64(salt), wrap: await encBuf(await prfKey(first), DEK_RAW), on: today() };
+    await IDB.put('kv', 'meta', Store.meta); setTimeout(() => (PICKING = false), 1500); return true;
+  }
+  // no PRF on this phone: offer quick unlock, explained honestly
+  PICKING = false;
+  const ok = await confirmBox('Use Quick unlock instead?', `This phone's passkey manager can't give Vaulty the secret it needs for the most secure Face ID mode.<br><br>
+    <b>Quick unlock</b> still asks for Face ID / fingerprint every time, which stops anyone who picks up your phone. But someone with special tools who copies the phone's storage could get past it more easily than past your PIN.<br><br>Your PIN keeps working either way.`, 'Turn on Quick unlock', false);
+  if (!ok) return 'Kept PIN only.';
+  const dev = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  await IDB.put('kv', 'devkey', dev);
+  Store.meta.bio = { mode: 'quick', credId: b64(credId), wrap: await encBuf(dev, DEK_RAW), on: today() };
+  await IDB.put('kv', 'meta', Store.meta); return true;
 }
 async function bioUnlock() {
   const b = Store.meta && Store.meta.bio; if (!b) return 'Not set up';
   try {
-    const first = await bioGetSecret(unb64(b.credId), unb64(b.salt));
-    const raw = await decBuf(await prfKey(first), b.wrap);
-    await Store.unlockWithKey(raw); return true;
+    if (b.mode === 'quick') {
+      const r = await bioAssert(unb64(b.credId), null); if (!r.uv) return 'Face ID / fingerprint was not confirmed. Use your PIN.';
+      const dev = await IDB.get('kv', 'devkey'); if (!dev) return 'Quick unlock was reset. Use your PIN.';
+      await Store.unlockWithKey(await decBuf(dev, b.wrap)); return true;
+    }
+    const r = await bioAssert(unb64(b.credId), unb64(b.salt)); if (!r.first) return "Didn't work. Use your PIN.";
+    await Store.unlockWithKey(await decBuf(await prfKey(r.first), b.wrap)); return true;
   } catch (e) { return e.name === 'NotAllowedError' ? 'Cancelled. Use your PIN.' : "Didn't work. Use your PIN."; }
 }
 ACT.bioToggle = async () => {
   if (Store.meta.bio) {
-    if (!(await confirmBox('Turn off fingerprint / Face ID?', 'You will unlock with your PIN only. You can also delete the "Vaulty unlock" passkey from your phone\'s password manager.', 'Turn off', false))) return;
-    delete Store.meta.bio; await IDB.put('kv', 'meta', Store.meta); refresh(); return toast('Turned off');
+    if (!(await confirmBox('Turn off fingerprint / Face ID?', 'You will unlock with your PIN only. You can also delete the "Vaulty unlock" passkey in your phone\'s Passwords settings.', 'Turn off', false))) return;
+    delete Store.meta.bio; await IDB.del('kv', 'devkey'); await IDB.put('kv', 'meta', Store.meta); refresh(); return toast('Turned off');
   }
   if (!(await askPin('Confirm it\'s you'))) return;
-  toast('Follow your phone\'s prompt…', 3000);
+  // start the passkey prompt from a fresh tap (Safari needs it)
+  if (!(await tapStep('Set up Face ID / fingerprint', 'Your phone will ask to save a passkey called <b>Vaulty unlock</b> and check your face or fingerprint. Save it in the phone\'s own Passwords / Google Password Manager.', 'Continue'))) return;
   const r = await bioEnrol();
-  if (r === true) { refresh(); toast('Fingerprint / Face ID unlock is on'); }
-  else modal(`<h3>Not available</h3><p class="note">${esc(r)}</p><button class="btn ghost" onclick="this.closest('.modal-bg').remove()">OK</button>`);
+  if (r === true) { refresh(); toast(Store.meta.bio.mode === 'quick' ? 'Quick unlock is on' : 'Face ID / fingerprint unlock is on'); }
+  else modal(`<h3>Not turned on</h3><p class="note">${esc(r)}</p>${/passkey|PRF|secret/i.test(r) ? '' : ''}<button class="btn ghost" onclick="this.closest('.modal-bg').remove()">OK</button>`);
 };
+
+/* Vaulty — app version and updates. Only fetches version.json from the app's own site; never sends any data. */
+const verNewer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+async function checkUpdate(quiet = true) {
+  if (window.VAULTY_PREVIEW || location.protocol !== 'https:' && location.hostname !== 'localhost') { if (!quiet) toast('Updates work in the installed app'); return ''; }
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); const j = await r.json();
+    NEWVER = verNewer(j.v, APP_VER) ? j.v : '';
+    if (!quiet) { if (NEWVER) updatePrompt(); else toast(`You have the latest version (v${APP_VER})`); }
+    if (NEWVER && quiet && S) refresh();
+    return NEWVER;
+  } catch { if (!quiet) toast("Couldn't check: no internet? Your data is safe either way."); return ''; }
+}
+function updatePrompt() {
+  modal(`<h3>Update available</h3><p class="note">Vaulty <b>v${esc(NEWVER)}</b> is ready (you have v${APP_VER}). Your data stays on this phone and isn't touched by the update.</p>
+    <button class="btn" data-a="doUpdate">${ic('download')} Update now</button><button class="btn ghost" onclick="this.closest('.modal-bg').remove()">Later</button>`);
+}
+ACT.checkUpdate = () => checkUpdate(false);
+ACT.updatePrompt = () => updatePrompt();
+ACT.doUpdate = async () => {
+  $$('.modal-bg').forEach(m => m.remove()); toast('Updating…', 6000);
+  try { await Store.saveNow(); } catch { }
+  try {
+    const reg = SWREG || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration());
+    if (reg) { await reg.update(); await new Promise(r => setTimeout(r, 1500)); }
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+  } catch { }
+  location.replace(location.pathname + '?v=' + Date.now());
+};
+/* quiet check shortly after the app opens, at most every 6 hours */
+setTimeout(() => { try { const last = +localStorage.getItem('vaulty-uc') || 0; if (Date.now() - last > 6 * 3600e3) { localStorage.setItem('vaulty-uc', Date.now()); checkUpdate(true); } } catch { checkUpdate(true); } }, 4000);
 
 /* boot */
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js').then(r => (SWREG = r)).catch(() => {});
 }
 boot();
 </script>

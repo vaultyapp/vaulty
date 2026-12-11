@@ -1,4 +1,4 @@
-VAULTY v1.4  (designed by SM)
+VAULTY v1.4.1  (designed by SM)
 Your life. One secure place.
 
 WHAT'S IN THIS FOLDER
@@ -23,8 +23,9 @@ INSTALL ON A PHONE
     if it isn't opened for 7 days.
 
 UPDATING LATER
-  Upload the new files over the old ones in the same repository. Phones pick up the
-  update the next time Vaulty is opened with internet (then reopened). Data is untouched.
+  Upload the new files over the old ones in the same repository (version.json tells phones
+  a new version exists). In the app: Settings -> Check for updates, or tap the
+  "Update available" banner on Home. Data is untouched.
 
 IMPORTING FROM ANOTHER APP
   Money tab -> Transactions -> "Import from another app" (or Settings -> Import spending data).
