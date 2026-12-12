@@ -105,10 +105,12 @@ nav.tabs button.on{color:var(--accent2)}
 .inp:focus{border-color:var(--accent)}
 textarea.inp{height:auto;min-height:84px;resize:vertical}
 /* iPhone Safari: date fields ignore width and grow taller than other boxes */
-input.inp[type=date]{-webkit-appearance:none;appearance:none;text-align:left;padding-top:0;padding-bottom:0;color-scheme:dark}
-input.inp[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;line-height:50px}
-input.inp[type=date]::-webkit-datetime-edit{padding:0}
-input.inp[type=date]::-webkit-calendar-picker-indicator{filter:invert(.7)}
+input.inp[type=date],input.inp[type=time],input.inp[type=month],input.inp[type=datetime-local]{-webkit-appearance:none;appearance:none;text-align:left;padding-top:0;padding-bottom:0;color-scheme:dark;min-height:0;height:50px;line-height:50px}
+input.inp[type=date]::-webkit-date-and-time-value,input.inp[type=time]::-webkit-date-and-time-value,input.inp[type=month]::-webkit-date-and-time-value,input.inp[type=datetime-local]::-webkit-date-and-time-value{text-align:left;margin:0;line-height:50px;min-height:0}
+input.inp[type=date]::-webkit-datetime-edit,input.inp[type=time]::-webkit-datetime-edit,input.inp[type=month]::-webkit-datetime-edit{padding:0;line-height:50px}
+input.inp[type=date]::-webkit-calendar-picker-indicator,input.inp[type=time]::-webkit-calendar-picker-indicator,input.inp[type=month]::-webkit-calendar-picker-indicator{filter:invert(.7)}
+/* profile colour frame (shown when the family has more than one profile) */
+#mring{position:fixed;inset:0;pointer-events:none;z-index:100;border:3px solid transparent;transition:border-color .3s}
 select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
   background-position:calc(100% - 20px) 55%,calc(100% - 14px) 55%;background-size:6px 6px;background-repeat:no-repeat;padding-right:36px}
 .inp-wrap{position:relative}.inp-wrap .inp{padding-right:48px}
@@ -226,7 +228,7 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 <script>'use strict';
 /* Vaulty — core: utilities, icons, encrypted storage, navigation, lock screen.
    Everything stays on this device. No network calls. designed by SM */
-const APP_VER = '1.6';
+const APP_VER = '1.6.1';
 let SWREG = null, NEWVER = '';
 
 /* ================= utilities ================= */
@@ -625,7 +627,7 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(() => { if (KEY && !PICKING && Date.now() - lastActive > (S?.settings.autolock || 2) * 60000) lockNow(); }, 10000);
 async function lockNow() {
-  await Store.saveNow(); KEY = null; DEK_RAW = null; S = null; F = null; URLS.clear();
+  await Store.saveNow(); KEY = null; DEK_RAW = null; S = null; F = null; URLS.clear(); if (typeof paintMember === 'function') paintMember();
   $$('.overlay,.modal-bg,.viewer').forEach(e => e.remove()); NAV.stack = []; NAV.tab = 'home';
   showLock();
 }
@@ -3110,6 +3112,8 @@ ACT.cardTxList = d => {
 /* Vaulty — net worth: what you own minus what you owe */
 const ASSET_KINDS = { bank: ['Bank / FD', 'bank', '#22c55e'], invest: ['Mutual funds / stocks', 'chart', '#3b82f6'], retire: ['PPF / EPF / NPS / SSY', 'percent', '#06b6d4'],
   gold: ['Gold', 'star', '#f5b301'], property: ['Other property / land', 'home', '#a855f7'], vehicle: ['Vehicles', 'car', '#0ea5e9'], cash: ['Cash', 'wallet', '#84cc16'], other: ['Other', 'dots', '#64748b'] };
+const ASSET_HINT = { bank: 'e.g. SBI savings, HDFC FD', invest: 'e.g. Parag Parikh Flexi Cap, Zerodha stocks', retire: 'e.g. PPF, EPF, NPS, Sukanya Samriddhi', gold: 'e.g. Gold jewellery, Sovereign Gold Bond',
+  property: 'e.g. Plot in Indore, farmland', vehicle: 'e.g. Maruti Brezza (resale value)', cash: 'e.g. Cash at home', other: 'e.g. Watch, art, money lent to a friend' };
 const LOAN_KINDS = { home: ['Home loan', 'home', '#ef4444'], car: ['Vehicle loan', 'car', '#f97316'], personal: ['Personal loan', 'user', '#f43f5e'], education: ['Education loan', 'grad', '#ec4899'], gold: ['Gold loan', 'star', '#f5b301'], other: ['Other loan', 'dots', '#94a3b8'] };
 function nwNow() {
   const homesV = (S.homes || []).filter(h => h.own !== 'rented').reduce((s, h) => s + num(h.value), 0);
@@ -3162,11 +3166,11 @@ ACT.editAsset = d => {
   const o = Object.assign({ kind: 'bank', name: '', value: '', notes: '' }, a0 || {});
   push({ form: true, html: () => `<div class="screen">${bar(isNew ? 'Add asset' : 'Edit asset', isNew ? '' : `<button class="iconbtn" data-a="delAsset" data-id="${o.id}">${ic('trash')}</button>`)}
       ${catGrid(ASSET_KINDS, o.kind, 'akind')}
-      ${fld('Name', inp('as_n', o.name, 'placeholder="e.g. SBI savings, HDFC FD, PPF, Parag Parikh MF"'))}
+      ${fld('Name', inp('as_n', o.name, `placeholder="${ASSET_HINT[o.kind] || ''}"`))}
       ${fld('Current value (₹)', inp('as_v', o.value, 'inputmode="decimal"'))}
       ${fld('Notes (optional)', `<textarea class="inp" id="as_no">${esc(o.notes)}</textarea>`)}
       <button class="btn" id="as_ok">Save</button></div>`,
-    after: r => { bindPicker(r, '#akind'); r.querySelector('#as_ok').onclick = () => {
+    after: r => { bindPicker(r, '#akind'); r.querySelector('#akind').addEventListener('pick', e => (r.querySelector('#as_n').placeholder = ASSET_HINT[e.target.dataset.val] || '')); r.querySelector('#as_ok').onclick = () => {
       if (!val(r, 'as_n')) return toast('Give it a name');
       Object.assign(o, { kind: r.querySelector('#akind').dataset.val, name: val(r, 'as_n'), value: num(val(r, 'as_v')), notes: val(r, 'as_no'), upd: today() });
       S.assets = S.assets || []; if (isNew) { o.id = uid(); S.assets.push(o); } else Object.assign(a0, o); commit(); } } });
@@ -3397,7 +3401,15 @@ const RELS = { self: 'Self', spouse: 'Spouse', son: 'Son', daughter: 'Daughter',
 const initials = n => (n || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 const memAvatar = (m, size = 40) => `<span class="avatar" style="width:${size}px;height:${size}px;background:${m.color}33;color:${m.color};font-size:${Math.round(size * .36)}px;flex:none">${esc(initials(m.name))}</span>`;
 function withMember(id, fn) { const keep = S; S = F.data[id]; try { applyCats(); return fn(); } finally { S = keep; applyCats(); } }
-function memberStrip() {
+function memberStrip() { paintMember(); return ''; }
+/* colour the screen edge and accents with the active profile's colour */
+function paintMember() {
+  let r = document.getElementById('mring'); if (!r) { r = document.createElement('div'); r.id = 'mring'; document.body.appendChild(r); }
+  const on = F && F.members.length > 1 && KEY; const m = on ? curMember() : null;
+  r.style.borderColor = on ? m.color : 'transparent';
+  document.documentElement.style.setProperty('--accent2', on ? m.color : '#3d9bff');
+}
+function memberStripOld() {
   if (!F || F.members.length < 2) return '';
   const m = curMember();
   return `<button data-a="profiles" style="display:flex;align-items:center;gap:8px;width:100%;margin:-4px 0 10px;padding:7px 12px;border-radius:12px;background:${m.color}1f;border:1px solid ${m.color}55;font-size:13px">

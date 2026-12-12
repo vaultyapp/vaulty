@@ -1,4 +1,4 @@
-VAULTY v1.6  (designed by SM)
+VAULTY v1.6.1  (designed by SM)
 Your life. One secure place.
 
 WHAT'S IN THIS FOLDER
