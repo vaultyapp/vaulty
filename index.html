@@ -43,7 +43,7 @@ a{color:var(--accent2)}
   box-shadow:0 6px 18px rgba(31,122,255,.45);flex:none}
 .avatar{width:40px;height:40px;border-radius:50%;background:#3a4558;display:grid;place-items:center;font-weight:700;font-size:14px}
 .ico{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.ico.sm{width:18px;height:18px}.ico.lg{width:26px;height:26px}
+.ico.sm{width:18px;height:18px}.ico.xs{width:14px;height:14px;vertical-align:-2px;margin-right:4px}.ico.lg{width:26px;height:26px}
 
 /* ---------- cards / lists ---------- */
 .card{background:linear-gradient(180deg,rgba(23,37,64,.85),rgba(14,24,43,.9));border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
@@ -218,6 +218,39 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 .viewer img{max-width:100%;max-height:100%}
 .viewer iframe{width:100%;height:100%;border:0;background:#fff}
 @media (min-width:600px){ .screen{padding-left:22px;padding-right:22px} }
+
+/* ---------- ledger (Transactions) ---------- */
+.inc{color:#4f9dff}.exp{color:#ff6b5b}
+.ltabs{display:flex;align-items:center;gap:0;border-bottom:1px solid var(--line);margin:0 -16px;padding:0 14px 0 10px}
+.ltabs>button:not(.iconbtn){padding:10px 8px 11px;color:var(--muted);font-size:15px;border-bottom:2.5px solid transparent;margin-bottom:-1px}
+.ltabs>button.on{color:var(--text);font-weight:600;border-bottom-color:#ff6b5b}
+.ltabs .iconbtn{width:36px;height:36px}
+.ltot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;padding:10px 0;margin:0 -16px;border-bottom:1px solid var(--line);font-size:13px}
+.ltot span{display:block;color:var(--muted);margin-bottom:2px}.ltot b{font-size:16px;font-weight:600}
+.lday{display:flex;align-items:center;gap:8px;padding:12px 2px 8px;border-bottom:1px solid var(--line);font-size:13.5px;margin:0 -2px}
+.lday>b{font-size:22px;font-weight:700;min-width:28px}
+.wd{font-size:11px;font-weight:600;padding:2px 6px;border-radius:5px;background:#3a4356;color:#dfe6f2}.wd.sun{background:#ef5b4c;color:#fff}.wd.sat{background:#3d7bdc;color:#fff}
+.lrow{display:grid;grid-template-columns:104px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 2px;border-bottom:1px solid rgba(148,170,210,.07);cursor:pointer}
+.lrow:active{background:rgba(255,255,255,.04)}
+.lcat{font-size:12.5px;color:var(--muted);line-height:1.35;min-width:0}.lcat>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lsub{padding-left:18px;color:var(--dim)}
+.lmid{min-width:0}.lnote{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lnote.dimnote{color:var(--muted)}
+.lacct{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.lamt{font-size:15px;white-space:nowrap;text-align:right}
+.lcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));margin:0 -16px;border-top:1px solid var(--line)}
+.lcal .h{font-size:11.5px;color:var(--muted);text-align:center;padding:6px 0}.lcal .h.sun,.lcal .dn.sun{color:#ff6b5b}.lcal .h.sat,.lcal .dn.sat{color:#4f9dff}
+.lcal button{min-height:62px;border-right:1px solid rgba(148,170,210,.07);border-top:1px solid rgba(148,170,210,.07);padding:4px 3px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;font-size:10px;text-align:left;overflow:hidden}
+.lcal button .dn{font-size:13px;color:var(--text);margin-bottom:2px}
+.lcal button.o{opacity:.35}.lcal button.sel{background:rgba(61,155,255,.14)}.lcal button.today .dn{background:#ff6b5b;color:#fff;border-radius:6px;padding:0 5px}
+.lmon{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px 84px;gap:6px;align-items:center;padding:12px 2px;border-bottom:1px solid var(--line);font-size:14px;text-align:right;cursor:pointer}
+.lmon>div{text-align:left}.lmon b{font-size:17px}.lmon.head{font-size:12px;color:var(--muted);cursor:default;padding:6px 2px}
+/* floating buttons */
+.fabs{position:fixed;z-index:25;right:max(16px,calc(50vw - 260px + 16px));bottom:calc(78px + var(--safe-b));display:flex;align-items:center;gap:12px}
+.fab2{width:50px;height:50px;border-radius:50%;background:#2a3346;color:#e8eef8;display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+.fabbig{width:62px;height:62px;border-radius:50%;background:#ff6b5b;color:#fff;display:grid;place-items:center;box-shadow:0 8px 22px rgba(255,107,91,.45)}
+.fabbig:active,.fab2:active{transform:scale(.95)}
+#main.withfab .screen{padding-bottom:calc(170px + var(--safe-b))}
+body:has(#main.withfab) .toast{bottom:calc(152px + var(--safe-b))}
 </style>
 </head>
 <body>
@@ -228,7 +261,7 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 <script>'use strict';
 /* Vaulty — core: utilities, icons, encrypted storage, navigation, lock screen.
    Everything stays on this device. No network calls. designed by SM */
-const APP_VER = '1.6.1';
+const APP_VER = '1.7.1';
 let SWREG = null, NEWVER = '';
 
 /* ================= utilities ================= */
@@ -280,6 +313,7 @@ const IP = {
   chev: '<path d="M9 6l6 6-6 6"/>',
   chevd: '<path d="M6 9l6 6 6-6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  filter: '<path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.5-.5 4.9-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
@@ -590,7 +624,15 @@ const NAV = { tab: 'home', stack: [] };
 const TABS = {};   // tab name → () => html
 function renderMain() {
   const m = $('#main'); if (!m || !S) return;
-  m.innerHTML = TABS[NAV.tab]().replace('<div class="screen">', '<div class="screen">' + memberStrip());
+  try { renderMainInner(m); } catch (e) {
+    console.error(e);
+    m.innerHTML = `<div class="screen"><div class="card" style="border-color:rgba(239,68,68,.5);margin-top:20px"><b>This screen couldn't be shown.</b><p class="small muted" style="word-break:break-word">${esc(String(e && e.message || e).slice(0, 300))}</p><p class="small muted">Other tabs still work. Please send a screenshot of this.</p></div></div>`;
+  }
+}
+function renderMainInner(m) {
+  const fab = (NAV.tab === 'home' || NAV.tab === 'money') && typeof fabsHTML === 'function';
+  m.innerHTML = TABS[NAV.tab]().replace('<div class="screen">', '<div class="screen">' + memberStrip()) + (fab ? fabsHTML() : '');
+  m.classList.toggle('withfab', !!fab);
   $$('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === NAV.tab));
   const a = TABS[NAV.tab].after; a && a();
 }
@@ -669,14 +711,16 @@ function showLock() {
     <button class="link" style="margin-top:${m.bio ? 12 : 22}px" data-a="forgot">Forgot PIN?</button>
     <div class="credit">VAULTY v${APP_VER} · designed by SM</div></div>`;
   const msg = $('#lmsg');
-  const bb = $('#biobtn'); if (bb) bb.onclick = async () => { msg.textContent = 'Waiting for fingerprint / Face ID…'; const r = await bioUnlock(); if (r === true) { m.fails = 0; m.lockUntil = 0; await IDB.put('kv', 'meta', m); startApp(); } else msg.textContent = r || ''; };
+  const bb = $('#biobtn'); if (bb) bb.onclick = async () => { msg.textContent = 'Waiting for fingerprint / Face ID…'; const r = await bioUnlock(); if (r === true) { m.fails = 0; m.lockUntil = 0; try { await IDB.put('kv', 'meta', m); } catch { } safeStart(); } else msg.textContent = r || ''; };
   const waitMsg = () => { const s = Math.ceil((m.lockUntil - Date.now()) / 1000); if (s > 0) { msg.textContent = `Too many wrong tries. Wait ${s} s`; setTimeout(waitMsg, 1000); return true; } msg.textContent = ''; return false; };
   waitMsg();
   bindKeypad(app, async (pin, reset) => {
     if (Date.now() < m.lockUntil) { reset(); waitMsg(); return; }
-    msg.textContent = 'Unlocking…';
-    const ok = await Store.unlock(pin);
-    if (ok) { m.fails = 0; m.lockUntil = 0; await IDB.put('kv', 'meta', m); startApp(); return; }
+    msg.textContent = 'Unlocking… (a few seconds)';
+    let ok;
+    try { ok = await withTimeout(Store.unlock(pin), 45000, 'Opening took too long'); }
+    catch (e) { reset(); return showFatal(e, 'unlock'); }
+    if (ok) { m.fails = 0; m.lockUntil = 0; try { await IDB.put('kv', 'meta', m); } catch { } safeStart(); return; }
     m.fails = (m.fails || 0) + 1;
     if (m.fails >= 5) m.lockUntil = Date.now() + Math.min(15 * 60, 30 * 2 ** (m.fails - 5)) * 1000;
     await IDB.put('kv', 'meta', m);
@@ -728,9 +772,28 @@ function pinStep(name, first = null) {
     }
     if (pin !== first) { $('#lmsg').textContent = "PINs didn't match"; setTimeout(() => pinStep(name), 900); return; }
     $('#lmsg').className = 'small muted'; $('#lmsg').textContent = 'Setting up encryption…';
-    await Store.setup(pin, name); startApp(true);
+    try { await Store.setup(pin, name); } catch (e) { return showFatal(e, 'unlock'); } safeStart(true);
   });
 }
+const withTimeout = (p, ms, why) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(why)), ms))]);
+function safeStart(firstRun) { try { startApp(firstRun); } catch (e) { showFatal(e, 'start'); } }
+/* never leave the person on a frozen screen: say what failed and offer a way out */
+function showFatal(e, where) {
+  const txt = String((e && (e.message || e.name)) || e || 'Unknown error').slice(0, 300);
+  const stack = String((e && e.stack) || '').split('\n').slice(0, 3).join(' | ').slice(0, 300);
+  $$('.overlay,.modal-bg,.viewer').forEach(x => x.remove());
+  $('#app').innerHTML = `<div class="lock" style="text-align:left;align-items:stretch"><div class="brand" style="justify-content:center">${LOGO(40)}<b>Vaulty</b></div>
+    <div class="card" style="margin-top:26px;border-color:rgba(239,68,68,.5)"><b>Vaulty couldn't ${where === 'unlock' ? 'open your saved data' : 'show the app'}.</b>
+      <p class="note" style="margin:8px 0">Your data has not been changed. Please send a screenshot of this screen so it can be fixed.</p>
+      <div class="small muted" style="word-break:break-word;font-family:ui-monospace,Menlo,monospace">${esc(txt)}${stack ? '<br><br>' + esc(stack) : ''}<br><br>v${APP_VER} · ${esc(navigator.userAgent.slice(0, 120))}</div></div>
+    <button class="btn" onclick="location.reload()">Try again</button>
+    ${where === 'start' && KEY ? `<button class="btn ghost" id="fx_bk">Make a backup now</button>` : ''}
+    <button class="btn ghost" id="fx_er">Erase Vaulty on this device…</button></div>`;
+  const bk = $('#fx_bk'); if (bk) bk.onclick = () => ACT.backup();
+  $('#fx_er').onclick = () => ACT.wipeFromLock();
+}
+window.addEventListener('error', e => { try { if (KEY) toast('Something went wrong: ' + (e.message || 'error'), 4000); } catch { } });
+window.addEventListener('unhandledrejection', e => { try { if (KEY) toast('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'error'), 4000); } catch { } });
 function startApp(firstRun = false) {
   $$('.overlay,.modal-bg,.viewer').forEach(e => e.remove());
   applyCats();
@@ -1045,7 +1108,7 @@ TABS.home = () => {
 /* ================= MONEY (with period filter) ================= */
 const monthEndOf = mk => { const [y, m] = mk.split('-').map(Number); return ymd(new Date(y, m, 0)); };
 const monthPeriod = mk => ({ from: mk + '-01', to: monthEndOf(mk) });
-const MS = { view: 'overview', P: monthPeriod(curMonth()), filter: 'all', acct: '', q: '', limit: 120 };
+const MS = { view: 'tx', lv: 'daily', P: monthPeriod(curMonth()), filter: 'all', acct: '', q: '', limit: 120 };
 const monthsSpan = P => { const a = parseD(P.from), b = parseD(P.to); return (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1; };
 const wholeMonths = P => P.from.endsWith('-01') && P.to === monthEndOf(P.to.slice(0, 7));
 function periodLabel(P) {
@@ -1073,15 +1136,15 @@ function vsPrev(P = MS.P) {
   return `<span class="${down ? 'good' : 'bad'}">${down ? '↓' : '↑'} ${Math.abs(p).toFixed(1)}%</span> <span class="muted">vs ${esc(periodLabel(pp))}</span>`;
 }
 TABS.money = () => {
-  const views = { overview: 'Overview', tx: 'Transactions', budgets: 'Budgets', reports: 'Reports', pay: 'Payslips', networth: 'Net worth' };
+  const views = { tx: 'Transactions', overview: 'Overview', budgets: 'Budgets', reports: 'Reports', pay: 'Payslips', networth: 'Net worth' };
   return `<div class="screen">
-    <div class="topbar">${LOGO(30)}<h1>Money</h1><button class="iconbtn" data-a="fromSMS" aria-label="Add from SMS">${ic('note')}</button><button class="fab" data-a="addTx" data-type="exp" aria-label="Add">${ic('plus')}</button></div>
+    <div class="topbar">${LOGO(30)}<h1>Money</h1></div>
     <div class="chips">${Object.entries(views).map(([k, l]) => `<button class="chip ${MS.view === k ? 'on' : ''}" data-a="mview" data-v="${k}">${l}</button>`).join('')}</div>
-    ${MS.view === 'networth' ? moneyNetWorth() : `    <div class="monthbar"><button class="iconbtn" data-a="pshift" data-n="-1" aria-label="Previous">${ic('back')}</button>
+    ${MS.view === 'networth' ? moneyNetWorth() : `    <div class="monthbar" style="${MS.view === 'tx' && MS.lv === 'monthly' ? 'display:none' : ''}"><button class="iconbtn" data-a="pshift" data-n="-1" aria-label="Previous">${ic('back')}</button>
       <button data-a="pickPeriod" style="display:flex;align-items:center;gap:6px;font-weight:600">${ic('cal', 'sm')} ${esc(periodLabel(MS.P))} ${ic('chevd', 'sm')}</button>
       <button class="iconbtn" data-a="pshift" data-n="1" aria-label="Next">${ic('chev')}</button></div>
     ${MS.acct ? `<div class="chips" style="margin-top:-6px"><button class="chip on" data-a="clearAcct">${ic('wallet', 'sm')} ${esc(MS.acct)} ✕</button></div>` : ''}
-    ${{ overview: moneyOverview, tx: moneyTx, budgets: moneyBudgets, reports: moneyReports, pay: moneyPay }[MS.view]()}`}
+    ${{ overview: moneyOverview, tx: moneyLedger, budgets: moneyBudgets, reports: moneyReports, pay: moneyPay }[MS.view]()}`}
   </div>`;
 };
 ACT.mview = d => { MS.view = d.v; MS.limit = 120; if (d.v === 'pay' && monthsSpan(MS.P) === 1) { const cm = curMonth(); MS.P = { from: shiftMonth(cm, -11) + '-01', to: monthEndOf(cm) }; } renderMain(); };
@@ -1261,8 +1324,8 @@ ACT.exportCSV = () => {
 /* ---------- add / edit transaction ---------- */
 ACT.addTx = d => txForm(null, d.type || 'exp');
 ACT.editTx = d => txForm(S.tx.find(t => t.id === d.id));
-function txForm(t, type) {
-  const isNew = !t; t = t || { type, cat: type === 'inc' ? 'salary' : 'food', date: today(), amt: '', note: '', files: [] };
+function txForm(t, type, pre) {
+  const isNew = !t; t = t || Object.assign({ type, cat: type === 'inc' ? 'salary' : 'food', date: today(), amt: '', note: '', files: [] }, pre || {}, { files: [] });
   const F = newFiles(t.files); let ty = t.type; const SP = { sub: t.sub || '' };
   const catBox = (cats, v) => catGrid(cats, v).replace(/<\/div>$/, `<button type="button" data-newcat><span style="color:var(--muted)">${ic('plus', 'lg')}</span>New</button></div>`);
   const linked = t.src ? (t.src.fuel ? 'fuel entry' : 'service entry') : '';
@@ -1275,7 +1338,7 @@ function txForm(t, type) {
       <div class="sec" style="margin-top:4px"><h2 style="font-size:15px">Category</h2><button class="link" data-a="manageCats">Edit categories ${ic('chev', 'sm')}</button></div><div id="catbox">${catBox(ty === 'inc' ? INC_CATS : EXP_CATS, t.cat)}</div>
       <div class="field"><label>Subcategory</label><div id="subbox"></div></div>
       ${fld('Date', inp('t_date', t.date, 'type="date"'))}
-      ${fld(ty === 'inc' ? 'Received in' : 'Paid with', paySelectHTML('t_pay', payValueOf(isNew ? null : t)))}
+      ${fld(ty === 'inc' ? 'Received in' : 'Paid with', paySelectHTML('t_pay', payValueOf(isNew && !(pre && (pre.payId || pre.acct || pre.pay)) ? null : t)))}
       ${fld('Note (optional)', inp('t_note', t.note, 'placeholder="e.g. Dinner with friends"'))}
       <div class="field"><label>Receipt (optional)</label><div id="filebox"></div></div>
       ${isNew ? `${tog('t_rep', 'Repeat this automatically', false, 'For rent, SIPs, EMIs, fees')}<div id="t_repf" class="hidden">${fld('How often', sel('t_freq', REC_FREQ, 'monthly'))}</div>` : ''}
@@ -2461,7 +2524,7 @@ async function impRun() {
   S.settings.imports.push({ id: batch, file: W.name, n, on: today() });
   applyCats(); await Store.saveNow();
   const last = W.recs.filter(r => !r.future).map(r => r.date).sort().pop();
-  W = null; closeAll(); NAV.tab = 'money'; MS.view = 'overview'; MS.P = monthPeriod(last ? last.slice(0, 7) : curMonth());
+  W = null; closeAll(); NAV.tab = 'money'; MS.view = 'tx'; MS.lv = 'daily'; MS.P = monthPeriod(last ? last.slice(0, 7) : curMonth());
   setTimeout(() => { renderMain(); toast(`Imported ${n.toLocaleString('en-IN')} transactions${newCats ? `, ${newCats} new categories` : ''}`, 3500); }, 60);
 }
 ACT.undoImport = async d => {
@@ -4284,6 +4347,100 @@ ACT.nameCode = async d => {
     <button class="btn" id="nc_ok">Save</button><button class="btn ghost" onclick="this.closest('.modal-bg').remove()">Cancel</button>`, (el, close) => {
     el.querySelector('#nc_ok').onclick = async () => { S.payCodes = S.payCodes || {}; S.payCodes[c] = { l: el.querySelector('#nc_l').value.trim() || c, g: el.querySelector('#nc_g').value }; close(); await Store.saveNow(); refresh(); };
   });
+};
+
+/* Vaulty — Transactions in a compact ledger layout: Daily · Calendar · Monthly · Summary */
+const fmt2 = n => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt0 = n => Math.round(Number(n || 0)).toLocaleString('en-IN');
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function ledgerList() {
+  let list = pTx();
+  if (MS.filter === 'exp' || MS.filter === 'inc') list = list.filter(t => t.type === MS.filter);
+  else if (MS.filter !== 'all') list = list.filter(t => t.type === 'exp' && t.cat === MS.filter);
+  if (MS.q) { const q = MS.q.toLowerCase(); list = list.filter(t => [t.note, t.sub, t.acct, catOf(t)[0], String(t.amt)].some(x => String(x || '').toLowerCase().includes(q))); }
+  return list;
+}
+function lrow(t) {
+  const [l, i, c] = catOf(t); const inc = t.type === 'inc';
+  const acct = t.acct || t.pay || '';
+  return `<div class="lrow" data-a="editTx" data-id="${t.id}">
+    <div class="lcat"><div><span style="color:${c}">${ic(i, 'xs')}</span>${esc(l)}</div>${t.sub ? `<div class="lsub">${esc(t.sub)}</div>` : ''}</div>
+    <div class="lmid">${t.note ? `<div class="lnote">${esc(t.note)}</div><div class="lacct">${esc(acct)}</div>` : `<div class="lnote dimnote">${esc(acct || l)}</div>`}</div>
+    <div class="lamt ${inc ? 'inc' : 'exp'}">₹ ${fmt2(t.amt)}</div></div>`;
+}
+function ledgerTotals(list) {
+  const i = sum(list.filter(t => t.type === 'inc')), e = sum(list.filter(t => t.type === 'exp'));
+  return `<div class="ltot"><div><span>Income</span><b class="inc">${fmt2(i)}</b></div><div><span>Exp.</span><b class="exp">${fmt2(e)}</b></div><div><span>Total</span><b>${i - e < 0 ? '−' : ''}${fmt2(Math.abs(i - e))}</b></div></div>`;
+}
+function moneyLedger() {
+  const lv = MS.lv || 'daily';
+  const tabs = { daily: 'Daily', cal: 'Calendar', monthly: 'Monthly', summary: 'Summary' };
+  const list = ledgerList();
+  const tools = `<div class="ltabs">${Object.entries(tabs).map(([k, l]) => `<button class="${lv === k ? 'on' : ''}" data-a="lview" data-v="${k}">${l}</button>`).join('')}
+    <button class="iconbtn" data-a="lsearch" aria-label="Search" style="margin-left:auto;${MS.q || MS.showSearch ? 'color:var(--accent2)' : ''}">${ic('search', 'sm')}</button>
+    <button class="iconbtn" data-a="lfilter" aria-label="Filter" style="${MS.filter !== 'all' ? 'color:var(--accent2)' : ''}">${ic('filter', 'sm')}</button></div>
+    ${MS.showSearch || MS.q ? `<div class="inp-wrap" style="margin:8px 0 4px"><input class="inp" id="txq" placeholder="Search note, amount, account…" value="${esc(MS.q)}" style="padding-left:42px;height:44px"><span style="position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--muted)">${ic('search', 'sm')}</span></div>` : ''}
+    ${MS.showFilter || MS.filter !== 'all' ? (() => { const used = Object.entries(pTx().filter(t => t.type === 'exp').reduce((m, t) => ((m[t.cat] = (m[t.cat] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+      return `<div class="chips" style="margin-top:8px;margin-bottom:4px">${[['all', 'All'], ['exp', 'Expenses'], ['inc', 'Income'], ...used.map(k => [k, (EXP_CATS[k] || EXP_CATS.other)[0]])].map(([k, l]) => `<button class="chip ${MS.filter === k ? 'on' : ''}" data-a="mfilter" data-v="${k}">${esc(l)}</button>`).join('')}</div>`; })() : ''}`;
+  let body = '';
+  if (lv === 'daily') {
+    const sorted = [...list].sort((a, b) => (b.date + b.id > a.date + a.id ? 1 : -1)); const shown = sorted.slice(0, MS.limit);
+    const days = {}; shown.forEach(t => (days[t.date] = days[t.date] || []).push(t));
+    body = ledgerTotals(list) + (Object.keys(days).length ? Object.entries(days).map(([d, ts]) => { const dt = parseD(d), w = dt.getDay();
+      return `<div class="lday"><b>${dt.getDate()}</b><span class="wd ${w === 0 ? 'sun' : w === 6 ? 'sat' : ''}">${WD[w]}</span><span class="small muted">${MON[dt.getMonth()]} ${dt.getFullYear() !== new Date().getFullYear() ? dt.getFullYear() : ''}</span>
+        <span class="inc" style="margin-left:auto">₹ ${fmt2(sum(ts.filter(t => t.type === 'inc')))}</span><span class="exp">₹ ${fmt2(sum(ts.filter(t => t.type === 'exp')))}</span></div>${ts.map(lrow).join('')}`; }).join('')
+      : `<div class="empty" style="padding:40px 10px">${ic('rupee')}<div>Nothing in ${esc(periodLabel(MS.P))}. Tap + to add.</div></div>`)
+      + (sorted.length > MS.limit ? `<button class="btn ghost" style="margin-top:10px" data-a="moreTx">Show more (${(sorted.length - MS.limit).toLocaleString('en-IN')} left)</button>` : '');
+  } else if (lv === 'cal') {
+    const mk = MS.P.to.slice(0, 7); const [y, m] = mk.split('-').map(Number); const first = new Date(y, m - 1, 1); const start = new Date(first); start.setDate(1 - first.getDay());
+    const byD = {}; list.forEach(t => { const x = (byD[t.date] = byD[t.date] || { i: 0, e: 0 }); x[t.type === 'inc' ? 'i' : 'e'] += num(t.amt); });
+    const cells = []; for (let i = 0; i < 42; i++) { const d = new Date(start); d.setDate(start.getDate() + i); if (i >= 35 && d.getMonth() !== m - 1) break; cells.push(d); }
+    const sel = MS.calDay && MS.calDay.startsWith(mk) ? MS.calDay : (today().startsWith(mk) ? today() : mk + '-01');
+    const dayList = list.filter(t => t.date === sel).sort((a, b) => (b.id > a.id ? 1 : -1));
+    body = ledgerTotals(list.filter(t => t.date.startsWith(mk))) + `<div class="lcal">${WD.map((w, i) => `<div class="h ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('')}
+      ${cells.map(d => { const s = ymd(d), x = byD[s]; return `<button data-a="calDay" data-d="${s}" class="${d.getMonth() !== m - 1 ? 'o' : ''} ${s === sel ? 'sel' : ''} ${s === today() ? 'today' : ''}"><span class="dn ${d.getDay() === 0 ? 'sun' : d.getDay() === 6 ? 'sat' : ''}">${d.getDate()}</span>${x && x.i ? `<span class="inc">${fmt0(x.i)}</span>` : ''}${x && x.e ? `<span class="exp">${fmt0(x.e)}</span>` : ''}</button>`; }).join('')}</div>
+      <div class="lday" style="margin-top:12px"><b>${parseD(sel).getDate()}</b><span class="wd">${WD[parseD(sel).getDay()]}</span><span class="inc" style="margin-left:auto">₹ ${fmt2(sum(dayList.filter(t => t.type === 'inc')))}</span><span class="exp">₹ ${fmt2(sum(dayList.filter(t => t.type === 'exp')))}</span></div>
+      ${dayList.map(lrow).join('') || `<div class="empty">Nothing on this day. <button class="link" style="display:inline" data-a="addTxOn" data-d="${sel}">Add one</button></div>`}`;
+  } else if (lv === 'monthly') {
+    const yr = +MS.P.to.slice(0, 4);
+    const all = S.tx.filter(t => t.date.startsWith(String(yr)) && (!MS.acct || acctOf(t) === MS.acct));
+    const rows = []; for (let mo = 12; mo >= 1; mo--) { const mk = `${yr}-${pad(mo)}`; if (mk > curMonth()) continue; const L = all.filter(t => t.date.startsWith(mk)); const i = sum(L.filter(t => t.type === 'inc')), e = sum(L.filter(t => t.type === 'exp'));
+      rows.push(`<div class="lmon" data-a="lmonth" data-m="${mk}"><div><b>${MON[mo - 1]}</b><div class="small muted">1.${mo} ~ ${monthEndOf(mk).slice(8)}.${mo}</div></div><span class="inc">${fmt0(i)}</span><span class="exp">${fmt0(e)}</span><span class="${i - e < 0 ? 'exp' : ''}">${i - e < 0 ? '−' : ''}${fmt0(Math.abs(i - e))}</span></div>`); }
+    body = `<div class="monthbar" style="margin:6px 0 10px"><button class="iconbtn" data-a="lyear" data-n="-1">${ic('back')}</button><b>${yr}</b><button class="iconbtn" data-a="lyear" data-n="1">${ic('chev')}</button></div>` + ledgerTotals(all)
+      + `<div class="lmon head"><div></div><span class="inc">Income</span><span class="exp">Exp.</span><span>Total</span></div>${rows.join('')}`;
+  } else {
+    const i = sum(list.filter(t => t.type === 'inc')), e = list.filter(t => t.type === 'exp'), es = sum(e);
+    const acc = Object.entries(e.reduce((m, t) => { const a = acctOf(t) || 'Not recorded'; m[a] = (m[a] || 0) + num(t.amt); return m; }, {})).sort((a, b) => b[1] - a[1]);
+    const cats = byCat(e.filter(isSpend)).slice(0, 8); const sp = sum(e.filter(isSpend));
+    const B = num(S.settings.budget) * monthsSpan(MS.P);
+    body = ledgerTotals(list) + `
+      ${B ? `<div class="card" style="margin-top:12px"><div style="display:flex;justify-content:space-between"><b>Budget</b><span class="small muted">${inr(sp)} of ${inr(B)}</span></div><div class="prog"><i style="width:${Math.min(100, (sp / B) * 100)}%;background:${sp > B ? '#ef4444' : '#22c55e'}"></i></div><div class="small ${sp > B ? 'bad' : 'muted'}" style="margin-top:6px">${sp > B ? inr(sp - B) + ' over' : inr(B - sp) + ' left'}</div></div>` : ''}
+      <div class="sec"><h2>Accounts</h2><span class="small muted">expenses</span></div>
+      <div class="card tight">${acc.map(([a, v]) => `<div class="row click" data-a="setAcct" data-v="${esc(a)}"><div class="main"><div class="t">${esc(a)}</div><div class="prog"><i style="width:${(v / es) * 100}%;background:#ef6b5b"></i></div></div><div class="r exp">₹ ${fmt0(v)}</div></div>`).join('') || '<div class="empty">No expenses.</div>'}</div>
+      <div class="sec"><h2>Categories</h2><span class="small muted">spending</span></div>
+      <div class="card tight">${cats.map(([k, v]) => { const [l, ic_, c] = EXP_CATS[k] || EXP_CATS.other; return `<div class="row click" data-a="catDrill" data-type="exp" data-k="${k}">${badge(ic_, c)}<div class="main"><div class="t">${esc(l)}</div><div class="prog"><i style="width:${(v / sp) * 100}%;background:${c}"></i></div></div><div class="r">₹ ${fmt0(v)}<div class="s">${Math.round((v / sp) * 100)}%</div></div></div>`; }).join('') || '<div class="empty">No spending.</div>'}</div>
+      <button class="btn ghost" data-a="exportCSV">${ic('download')} Export (CSV)</button>`;
+  }
+  return tools + body + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button class="btn ghost" style="flex:1;padding:11px;font-size:13.5px;margin:0" data-a="importTx">${ic('upload', 'sm')} Import</button><button class="btn ghost" style="flex:1;padding:11px;font-size:13.5px;margin:0" data-a="manageRec">${ic('repeat', 'sm')} Repeating</button><button class="btn ghost" style="flex:1;padding:11px;font-size:13.5px;margin:0" data-a="manageCats">${ic('bag', 'sm')} Categories</button></div>`;
+}
+ACT.lview = d => { MS.lv = d.v; if ((d.v === 'cal' || d.v === 'daily') && monthsSpan(MS.P) !== 1 && wholeMonths(MS.P) && d.v === 'cal') MS.P = monthPeriod(MS.P.to.slice(0, 7)); renderMain(); };
+ACT.lsearch = () => { MS.showSearch = !MS.showSearch; if (!MS.showSearch) MS.q = ''; renderMain(); setTimeout(() => $('#txq')?.focus(), 50); };
+ACT.lfilter = () => { MS.showFilter = !MS.showFilter; if (!MS.showFilter) MS.filter = 'all'; renderMain(); };
+ACT.calDay = d => { MS.calDay = d.d; renderMain(); };
+ACT.lmonth = d => { MS.P = monthPeriod(d.m); MS.lv = 'daily'; renderMain(); window.scrollTo(0, 0); };
+ACT.lyear = d => { const y = +MS.P.to.slice(0, 4) + +d.n; MS.P = { from: `${y}-01-01`, to: `${y}-12-31` }; renderMain(); };
+ACT.addTxOn = d => txForm(null, 'exp', { date: d.d });
+
+/* floating buttons on Home and Money: add expense, from SMS, repeat the last entry */
+function fabsHTML() {
+  return `<div class="fabs"><button class="fab2" data-a="copyLastTx" aria-label="Repeat last entry" title="Repeat last entry">${ic('copy')}</button>
+    <button class="fab2" data-a="fromSMS" aria-label="Add from SMS" title="From SMS / email">${ic('note')}</button>
+    <button class="fabbig" data-a="addTx" data-type="exp" aria-label="Add expense">${ic('plus', 'lg')}</button></div>`;
+}
+ACT.copyLastTx = () => {
+  const t = [...S.tx].reverse().find(x => !x.src || x.src.sms); if (!t) return ACT.addTx({ type: 'exp' });
+  txForm(null, t.type, { cat: t.cat, sub: t.sub, amt: t.amt, note: t.note, pay: t.pay, acct: t.acct, payId: t.payId, date: today() });
+  toast('Copied your last entry. Change what differs, then save.');
 };
 
 /* boot */
