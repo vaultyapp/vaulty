@@ -110,7 +110,7 @@ input.inp[type=date]::-webkit-date-and-time-value,input.inp[type=time]::-webkit-
 input.inp[type=date]::-webkit-datetime-edit,input.inp[type=time]::-webkit-datetime-edit,input.inp[type=month]::-webkit-datetime-edit{padding:0;line-height:50px}
 input.inp[type=date]::-webkit-calendar-picker-indicator,input.inp[type=time]::-webkit-calendar-picker-indicator,input.inp[type=month]::-webkit-calendar-picker-indicator{filter:invert(.7)}
 /* profile colour frame (shown when the family has more than one profile) */
-#mring{position:fixed;inset:0;pointer-events:none;z-index:100;border:3px solid transparent;transition:border-color .3s}
+.topbar .vlogo{flex:none}
 select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
   background-position:calc(100% - 20px) 55%,calc(100% - 14px) 55%;background-size:6px 6px;background-repeat:no-repeat;padding-right:36px}
 .inp-wrap{position:relative}.inp-wrap .inp{padding-right:48px}
@@ -261,7 +261,7 @@ body:has(#main.withfab) .toast{bottom:calc(152px + var(--safe-b))}
 <script>'use strict';
 /* Vaulty — core: utilities, icons, encrypted storage, navigation, lock screen.
    Everything stays on this device. No network calls. designed by SM */
-const APP_VER = '1.7.1';
+const APP_VER = '1.7.2';
 let SWREG = null, NEWVER = '';
 
 /* ================= utilities ================= */
@@ -363,7 +363,12 @@ const IP = {
 };
 const ic = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IP[n] || IP.dots}</svg>`;
 const badge = (icon, color, cls = '') => `<span class="badge ${cls}" style="background:${color}22;color:${color}">${ic(icon)}</span>`;
-const LOGO = (s = 34) => `<svg width="${s}" height="${s}" viewBox="0 0 64 64" aria-label="Vaulty"><defs><linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cc4ff"/><stop offset=".5" stop-color="#2f8bff"/><stop offset="1" stop-color="#1040c0"/></linearGradient><linearGradient id="lg2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f6fff"/><stop offset="1" stop-color="#0a2f9a"/></linearGradient></defs><path d="M4 8h16l12 30L44 8h16L38 58H26z" fill="url(#lg1)"/><path d="M44 8h16L38 58H32z" fill="url(#lg2)" opacity=".9"/><text x="32" y="52" font-size="5" text-anchor="middle" fill="#0a2f9a" opacity=".35" font-family="sans-serif">SM</text></svg>`;
+/* the V logo; pass a profile colour to tint it, otherwise the brand blue */
+const mixHex = (h, t, a) => { const p = x => parseInt(x, 16), c = h.replace('#', ''); const f = i => Math.round(p(c.substr(i, 2)) * (1 - a) + t * a).toString(16).padStart(2, '0'); return '#' + f(0) + f(2) + f(4); };
+const LOGO = (s = 34, col) => { const k = col ? col.replace('#', '') : 'b', g = col ? [mixHex(col, 255, .5), col, mixHex(col, 0, .45), mixHex(col, 0, .2), mixHex(col, 0, .6)] : ['#7cc4ff', '#2f8bff', '#1040c0', '#1f6fff', '#0a2f9a'];
+  return `<svg class="vlogo" width="${s}" height="${s}" viewBox="0 0 64 64" aria-label="Vaulty"><defs><linearGradient id="lg1${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${g[0]}"/><stop offset=".5" stop-color="${g[1]}"/><stop offset="1" stop-color="${g[2]}"/></linearGradient><linearGradient id="lg2${k}" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${g[3]}"/><stop offset="1" stop-color="${g[4]}"/></linearGradient></defs><path d="M4 8h16l12 30L44 8h16L38 58H26z" fill="url(#lg1${k})"/><path d="M44 8h16L38 58H32z" fill="url(#lg2${k})" opacity=".9"/><text x="32" y="52" font-size="5" text-anchor="middle" fill="#0a2f9a" opacity=".35" font-family="sans-serif">SM</text></svg>`; };
+/* header logo: tinted with the active profile's colour when there is more than one profile */
+const HLOGO = (s = 32) => LOGO(s, (typeof F !== 'undefined' && F && F.members && F.members.length > 1 && KEY) ? curMember().color : null);
 
 /* ================= categories ================= */
 const EXP_CATS = {
@@ -1072,7 +1077,7 @@ TABS.home = () => {
   const needBackup = (S.passwords.length + S.cards.length + S.docs.length + S.tx.length > 5) && (!S.settings.lastBackup || daysTo(S.settings.lastBackup) < -30);
   const overdue = allDue().filter(x => (x.days !== null && x.days < 0) || (x.km !== null && x.km !== undefined && x.km <= 0)).length;
   return `<div class="screen">
-    <div class="topbar">${LOGO(38)}<div style="flex:1"><div style="font-size:22px;font-weight:800">Vaulty</div></div>
+    <div class="topbar">${HLOGO(38)}<div style="flex:1"><div style="font-size:22px;font-weight:800">Vaulty</div></div>
       <button class="iconbtn" data-a="tab" data-t="reminders" aria-label="Reminders" style="position:relative">${ic('bell')}${overdue ? '<i style="position:absolute;top:8px;right:9px;width:8px;height:8px;border-radius:50%;background:#ef4444"></i>' : ''}</button>
       <button class="iconbtn" data-a="settings" aria-label="Settings">${ic('gear')}</button>
       <button data-a="profiles" aria-label="Profiles">${memAvatar(curMember())}</button></div>
@@ -1138,7 +1143,7 @@ function vsPrev(P = MS.P) {
 TABS.money = () => {
   const views = { tx: 'Transactions', overview: 'Overview', budgets: 'Budgets', reports: 'Reports', pay: 'Payslips', networth: 'Net worth' };
   return `<div class="screen">
-    <div class="topbar">${LOGO(30)}<h1>Money</h1></div>
+    <div class="topbar">${HLOGO(32)}<h1>Money</h1></div>
     <div class="chips">${Object.entries(views).map(([k, l]) => `<button class="chip ${MS.view === k ? 'on' : ''}" data-a="mview" data-v="${k}">${l}</button>`).join('')}</div>
     ${MS.view === 'networth' ? moneyNetWorth() : `    <div class="monthbar" style="${MS.view === 'tx' && MS.lv === 'monthly' ? 'display:none' : ''}"><button class="iconbtn" data-a="pshift" data-n="-1" aria-label="Previous">${ic('back')}</button>
       <button data-a="pickPeriod" style="display:flex;align-items:center;gap:6px;font-weight:600">${ic('cal', 'sm')} ${esc(periodLabel(MS.P))} ${ic('chevd', 'sm')}</button>
@@ -1639,7 +1644,7 @@ TABS.vault = () => {
     return `<div class="row click" data-a="editNote" data-id="${x.id}">${badge('note', '#22c55e')}<div class="main"><div class="t">${esc(x.title)}</div><div class="s">Secure note</div></div><div class="r s muted">${ago(x.used)}</div></div>`;
   };
   return `<div class="screen">
-    <div class="topbar"><div style="flex:1"><h1>Vault</h1><div class="sub">Secure. Organised. Always with you.</div></div><button class="fab" data-a="vaultAdd" aria-label="Add">${ic('plus')}</button></div>
+    <div class="topbar">${HLOGO(32)}<div style="flex:1"><h1>Vault</h1><div class="sub">Secure. Organised. Always with you.</div></div><button class="fab" data-a="vaultAdd" aria-label="Add">${ic('plus')}</button></div>
     <div class="inp-wrap" style="margin-bottom:14px"><input class="inp" id="vq" placeholder="Search your vault…" value="${esc(VS.q)}" style="padding-left:42px"><span style="position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--muted)">${ic('search', 'sm')}</span></div>
     <div id="vres"></div>
     <div id="vhub">
@@ -2015,7 +2020,7 @@ TABS.reminders = () => {
     } else body = `<div class="card tight">${l.length ? l.map(dueRow).join('') : `<div class="empty">${ic('bell')}<div>${RS.f === 'overdue' ? 'Nothing overdue. 👍' : 'No reminders yet. Add bills, subscriptions, birthdays, renewals…'}</div></div>`}</div>`;
   }
   return `<div class="screen">
-    <div class="topbar"><h1>Reminders</h1><button class="iconbtn" data-a="remCal" aria-label="Calendar" style="${RS.cal ? 'color:var(--accent2)' : ''}">${ic('cal')}</button><button class="fab" data-a="addRem" aria-label="Add">${ic('plus')}</button></div>
+    <div class="topbar">${HLOGO(32)}<h1 style="flex:1">Reminders</h1><button class="iconbtn" data-a="remCal" aria-label="Calendar" style="${RS.cal ? 'color:var(--accent2)' : ''}">${ic('cal')}</button><button class="fab" data-a="addRem" aria-label="Add">${ic('plus')}</button></div>
     ${RS.cal ? '' : `<div class="chips">${[['all', 'All'], ['upcoming', `Upcoming (${counts.upcoming})`], ['overdue', `Overdue (${counts.overdue})`], ['done', 'Completed']].map(([k, l]) => `<button class="chip ${RS.f === k ? 'on' : ''}" data-a="remF" data-v="${k}">${l}</button>`).join('')}</div>`}
     ${body}
     <div class="banner info" style="margin-top:6px">${ic('info')}<div>Vaulty can't buzz your phone while it's closed: it has no server, by design. Open a reminder and tap <b>Add to phone calendar</b> so your calendar sounds the alert. Overdue items also show a red dot on Home.</div></div>
@@ -3465,11 +3470,10 @@ const initials = n => (n || '?').trim().split(/\s+/).map(w => w[0]).join('').sli
 const memAvatar = (m, size = 40) => `<span class="avatar" style="width:${size}px;height:${size}px;background:${m.color}33;color:${m.color};font-size:${Math.round(size * .36)}px;flex:none">${esc(initials(m.name))}</span>`;
 function withMember(id, fn) { const keep = S; S = F.data[id]; try { applyCats(); return fn(); } finally { S = keep; applyCats(); } }
 function memberStrip() { paintMember(); return ''; }
-/* colour the screen edge and accents with the active profile's colour */
+/* the active profile's colour tints the V logo and the accents (no screen border) */
 function paintMember() {
-  let r = document.getElementById('mring'); if (!r) { r = document.createElement('div'); r.id = 'mring'; document.body.appendChild(r); }
+  const r = document.getElementById('mring'); r && r.remove();
   const on = F && F.members.length > 1 && KEY; const m = on ? curMember() : null;
-  r.style.borderColor = on ? m.color : 'transparent';
   document.documentElement.style.setProperty('--accent2', on ? m.color : '#3d9bff');
 }
 function memberStripOld() {
@@ -3598,7 +3602,7 @@ TABS.health = () => {
       <div style="font-size:20px;font-weight:800;margin-top:6px">${v ? esc(vitalTxt(v)) : '—'} <span class="small muted" style="font-weight:400">${v ? (t === 'sugar' && v.when === 'hba1c' ? '' : u) : ''}</span></div>
       <div class="small ${f[0]}" style="margin-top:2px">${v ? `${f[1]} · ${fmtDs(v.date)}` : 'Tap to add'}</div></button>`; };
   return `<div class="screen">
-    <div class="topbar"><div style="flex:1"><h1>Health</h1><div class="sub">${esc(m.name)}${I.blood ? ' · Blood group ' + esc(I.blood) : ''}</div></div><button class="iconbtn" data-a="emergency" aria-label="Emergency card" style="color:#ef4444">${ic('alert')}</button><button class="fab" data-a="healthAdd" aria-label="Add">${ic('plus')}</button></div>
+    <div class="topbar">${HLOGO(32)}<div style="flex:1"><h1>Health</h1><div class="sub">${esc(m.name)}${I.blood ? ' · Blood group ' + esc(I.blood) : ''}</div></div><button class="iconbtn" data-a="emergency" aria-label="Emergency card" style="color:#ef4444">${ic('alert')}</button><button class="fab" data-a="healthAdd" aria-label="Add">${ic('plus')}</button></div>
     ${!I.blood && !I.allergies && !I.contact ? `<div class="banner" data-a="editHInfo" style="cursor:pointer">${ic('alert')}<div><b>Set up the emergency card.</b> Blood group, allergies and an emergency contact, ready to show a doctor or first responder.</div></div>` : ''}
     <div class="qa">${[['bp', 'heart', '#ef4444', 'Log BP'], ['sugar', 'drop', '#f59e0b', 'Log sugar'], ['med', 'note', '#22c55e', 'Medicine'], ['test', 'doc', '#3b82f6', 'Test report']].map(([k, i, c, l]) => `<button data-a="healthAdd" data-k="${k}">${badge(i, c)}${l}</button>`).join('')}</div>
     <div class="sec"><h2>Vitals</h2></div>
@@ -3827,9 +3831,14 @@ const UTIL_TYPES = {
 const UTIL_FREQ = { monthly: 'Every month', bimonthly: 'Every 2 months', quarterly: 'Every 3 months', halfyearly: 'Every 6 months', yearly: 'Every year' };
 const FREQ_M = { monthly: 1, bimonthly: 2, quarterly: 3, halfyearly: 6, yearly: 12 };
 const AS = { view: 'vehicles' };
-TABS.assets = () => `<div class="screen">
-  <div class="seg" style="margin-bottom:14px"><button data-a="asView" data-v="vehicles" class="${AS.view === 'vehicles' ? 'on' : ''}">${ic('car', 'sm')} Vehicles</button><button data-a="asView" data-v="house" class="${AS.view === 'house' ? 'on' : ''}">${ic('home', 'sm')} House</button></div>
-  ${(AS.view === 'house' ? houseTab() : TABS.vehicles()).replace(/^\s*<div class="screen">/, '').replace(/<\/div>\s*$/, '')}</div>`;
+/* one "Assets" header (logo + add button of the current view), then the Vehicles / House switch */
+TABS.assets = () => {
+  const seg = `<div class="seg" style="margin-bottom:14px"><button data-a="asView" data-v="vehicles" class="${AS.view === 'vehicles' ? 'on' : ''}">${ic('car', 'sm')} Vehicles</button><button data-a="asView" data-v="house" class="${AS.view === 'house' ? 'on' : ''}">${ic('home', 'sm')} House</button></div>`;
+  let inner = (AS.view === 'house' ? houseTab() : TABS.vehicles()).replace(/^\s*<div class="screen">/, '').replace(/<\/div>\s*$/, '');
+  inner = inner.replace(/<div class="topbar"><div style="flex:1"><h1>(Vehicles|House)<\/h1><div class="sub">[^<]*<\/div><\/div>/, `<div class="topbar">${HLOGO(32)}<h1 style="flex:1">Assets</h1>`);
+  const cut = inner.indexOf(`${ic('plus')}</button></div>`) + `${ic('plus')}</button></div>`.length;
+  return `<div class="screen">${inner.slice(0, cut)}${seg}${inner.slice(cut)}</div>`;
+};
 TABS.assets.after = () => fillVPhotos($('#main'));
 ACT.asView = d => { AS.view = d.v; renderMain(); };
 
@@ -4433,8 +4442,7 @@ ACT.addTxOn = d => txForm(null, 'exp', { date: d.d });
 
 /* floating buttons on Home and Money: add expense, from SMS, repeat the last entry */
 function fabsHTML() {
-  return `<div class="fabs"><button class="fab2" data-a="copyLastTx" aria-label="Repeat last entry" title="Repeat last entry">${ic('copy')}</button>
-    <button class="fab2" data-a="fromSMS" aria-label="Add from SMS" title="From SMS / email">${ic('note')}</button>
+  return `<div class="fabs"><button class="fab2" data-a="fromSMS" aria-label="Add from SMS" title="From SMS / email">${ic('note')}</button>
     <button class="fabbig" data-a="addTx" data-type="exp" aria-label="Add expense">${ic('plus', 'lg')}</button></div>`;
 }
 ACT.copyLastTx = () => {
