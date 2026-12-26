@@ -10,7 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Vaulty">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-src blob:; connect-src 'self'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-src blob:; connect-src 'self'; object-src 'none'">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -251,6 +251,13 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 .fabbig:active,.fab2:active{transform:scale(.95)}
 #main.withfab .screen{padding-bottom:calc(170px + var(--safe-b))}
 body:has(#main.withfab) .toast{bottom:calc(152px + var(--safe-b))}
+
+.spin{width:30px;height:30px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent2);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#cardlist .paycard{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;transition:transform .15s,box-shadow .15s}
+#cardlist .paycard.dragging{transform:scale(1.03);box-shadow:0 18px 40px rgba(0,0,0,.55);transition:none;opacity:.96}
+.cardph{border:2px dashed var(--line);border-radius:18px;margin-bottom:14px}
+.inp.scanned{border-color:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18)}
 </style>
 </head>
 <body>
@@ -261,7 +268,7 @@ body:has(#main.withfab) .toast{bottom:calc(152px + var(--safe-b))}
 <script>'use strict';
 /* Vaulty — core: utilities, icons, encrypted storage, navigation, lock screen.
    Everything stays on this device. No network calls. designed by SM */
-const APP_VER = '1.7.2';
+const APP_VER = '1.8';
 let SWREG = null, NEWVER = '';
 
 /* ================= utilities ================= */
@@ -1695,7 +1702,7 @@ ACT.vaultList = d => {
       } else if (k === 'cards') {
         chips = [['all', `All (${S.cards.length})`], ['credit', `Credit (${S.cards.filter(c => c.kind === 'credit').length})`], ['debit', `Debit (${S.cards.filter(c => c.kind === 'debit').length})`]];
         const l = S.cards.filter(c => f === 'all' || c.kind === f);
-        body = l.length ? l.map(c => cardVisual(c, false, `data-a="openCardA" data-id="${c.id}"`)).join('') : '<div class="card"><div class="empty">No cards yet.</div></div>';
+        body = l.length ? `${l.length > 1 ? '<p class="small dim" style="margin:-4px 2px 10px">Hold a card, then drag it to change the order.</p>' : ''}<div id="cardlist">${l.map(c => cardVisual(c, false, `data-a="openCardA" data-id="${c.id}"`)).join('')}</div>` : '<div class="card"><div class="empty">No cards yet.</div></div>';
       } else if (k === 'docs') {
         chips = [['all', `All (${S.docs.length})`], ...Object.entries(DOC_CATS).filter(([c]) => S.docs.some(x => x.cat === c)).map(([c, [l]]) => [c, l])];
         const l = S.docs.filter(x => f === 'all' || x.cat === f).sort((a, b) => a.title.localeCompare(b.title));
@@ -1707,7 +1714,7 @@ ACT.vaultList = d => {
       return `<div class="screen">${bar(title, `<button class="fab" data-a="${add}" aria-label="Add">${ic('plus')}</button>`)}
         ${chips.length ? `<div class="chips">${chips.map(([c, l]) => `<button class="chip ${f === c ? 'on' : ''}" data-lf="${c}">${esc(l)}</button>`).join('')}</div>` : ''}${body}</div>`;
     },
-    after: r => r.querySelector('.chips')?.addEventListener('click', e => { const b = e.target.closest('[data-lf]'); if (b) { f = b.dataset.lf; drawOverlay(NAV.stack.findIndex(o => o.el === r)); } }),
+    after: r => { r.querySelector('.chips')?.addEventListener('click', e => { const b = e.target.closest('[data-lf]'); if (b) { f = b.dataset.lf; drawOverlay(NAV.stack.findIndex(o => o.el === r)); } }); if (k === 'cards') enableCardDrag(r.querySelector('#cardlist'), f); },
   });
 };
 ACT.favPw = (d, el, e) => { e.stopPropagation(); const p = S.passwords.find(x => x.id === d.id); p.fav = !p.fav; Store.save(); refresh(); };
@@ -1857,11 +1864,12 @@ function cardForm(c) {
     form: true,
     html: () => `<div class="screen">${bar(isNew ? 'Add card' : 'Edit card')}
       <div id="cprev">${cardVisual(o, true)}</div>
+      <button class="btn ghost" id="cscan" type="button" style="margin:-4px 0 14px">${ic('camera')} Scan card with camera</button>
       <div class="seg" id="ckind">${[['credit', 'Credit'], ['debit', 'Debit'], ['prepaid', 'Prepaid']].map(([k, l]) => `<button data-v="${k}" class="${o.kind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       ${fld('Bank / issuer', inp('c_bank', o.bank, 'placeholder="e.g. HDFC Bank" list="banks"'))}
       <datalist id="banks">${['SBI', 'HDFC Bank', 'ICICI Bank', 'Axis Bank', 'Kotak', 'Bank of Baroda', 'PNB', 'Canara Bank', 'IDFC First', 'IndusInd', 'Yes Bank', 'American Express'].map(x => `<option value="${x}">`).join('')}</datalist>
-      ${fld('Card number', inp('c_num', cardGroup(o.num), 'inputmode="numeric" autocomplete="off" placeholder="16 digits"'))}
-      <div class="two">${fld('Valid thru (MM/YY)', inp('c_exp', o.exp, 'inputmode="numeric" placeholder="MM/YY" maxlength="5"'))}${fld('Name on card', inp('c_name', o.name))}</div>
+      ${fld('Card number', inp('c_num', cardGroup(o.num), 'inputmode="numeric" autocomplete="cc-number" placeholder="16 digits"'))}
+      <div class="two">${fld('Valid thru (MM/YY)', inp('c_exp', o.exp, 'inputmode="numeric" autocomplete="cc-exp" placeholder="MM/YY" maxlength="5"'))}${fld('Name on card', inp('c_name', o.name, 'autocomplete="cc-name"'))}</div>
       ${tog('c_cvvon', 'Save CVV (at my own risk)', !!o.cvv, 'Off by default. Showing or copying it asks for your PIN again.')}
       <div id="cvvbox" class="${o.cvv ? '' : 'hidden'}">${fld('CVV', inp('c_cvv', o.cvv, 'inputmode="numeric" maxlength="4" autocomplete="off" style="-webkit-text-security:disc;letter-spacing:4px"'))}</div>
       <div class="field"><label>Colour</label><div style="display:flex;gap:10px" id="ccol">${Object.entries(CARD_COLORS).map(([k, g]) => `<button type="button" data-v="${k}" style="width:40px;height:40px;border-radius:50%;background:${g};box-shadow:${o.color === k ? '0 0 0 3px var(--accent2)' : 'none'}"></button>`).join('')}</div></div>
@@ -1879,6 +1887,18 @@ function cardForm(c) {
       const N = r.querySelector('#c_num'); N.oninput = () => { const p = N.selectionStart, before = N.value.length; N.value = cardGroup(N.value.replace(/\D/g, '').slice(0, 19)); const d = N.value.length - before; N.setSelectionRange(p + d, p + d); prev(); };
       const E = r.querySelector('#c_exp'); E.oninput = e => { let v = E.value.replace(/\D/g, '').slice(0, 4); if (v.length >= 3) v = v.slice(0, 2) + '/' + v.slice(2); E.value = v; prev(); };
       ['c_bank', 'c_name'].forEach(id => (r.querySelector('#' + id).oninput = prev));
+      r.querySelector('#cscan').onclick = () => scanCardPhoto(fd => {
+        const set = (id, v) => { const x = r.querySelector('#' + id); x.value = v; x.classList.add('scanned'); setTimeout(() => x.classList.remove('scanned'), 2500); };
+        const got = [];
+        if (fd.num) { set('c_num', cardGroup(fd.num)); got.push('number'); }
+        if (fd.exp) { set('c_exp', fd.exp); got.push('expiry'); }
+        if (fd.name && !val(r, 'c_name')) { set('c_name', fd.name); got.push('name'); }
+        if (fd.bank && !val(r, 'c_bank')) { set('c_bank', fd.bank); got.push('bank'); }
+        if (fd.kind && fd.kind !== o.kind) r.querySelector(`#ckind [data-v="${fd.kind}"]`)?.click();
+        prev();
+        if (!got.length) return toast('Couldn\'t read the card. Try a sharper photo in good light, card filling the frame, or type the details.', 5000);
+        toast(`Filled ${got.join(', ')}. Please check every digit before saving.${fd.num ? '' : ' Number not found: if it\'s on the back, scan the back too.'}`, 5000);
+      });
       r.querySelector('#ckind').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; o.kind = b.dataset.v; r.querySelectorAll('#ckind button').forEach(x => x.classList.toggle('on', x === b)); r.querySelector('#ccredit').classList.toggle('hidden', o.kind !== 'credit'); prev(); };
       const cyc = () => { const st = num(val(r, 'c_stmt')), du = num(val(r, 'c_due')); const t = r.querySelector('#c_cyc');
         if (!st) { t.textContent = 'Find both dates on your card statement.'; return; }
@@ -4450,6 +4470,182 @@ ACT.copyLastTx = () => {
   txForm(null, t.type, { cat: t.cat, sub: t.sub, amt: t.amt, note: t.note, pay: t.pay, acct: t.acct, payId: t.payId, date: today() });
   toast('Copied your last entry. Change what differs, then save.');
 };
+
+/* Vaulty — card reordering (hold and drag) and card scanning (on-device text recognition).
+   Scanning never uploads anything: the photo is read by Tesseract running inside the app,
+   the image is discarded afterwards, and the CVV is never read. */
+
+/* ---------- hold and drag to reorder ---------- */
+function enableCardDrag(list, filter) {
+  if (!list) return;
+  const cards = () => [...list.querySelectorAll('.paycard[data-id]')];
+  if (cards().length < 2) return;
+  let timer = null, drag = null, sx = 0, sy = 0;
+  const cancelTimer = () => { clearTimeout(timer); timer = null; };
+  const start = (el, y) => {
+    const r = el.getBoundingClientRect();
+    drag = { el, off: y - r.top, h: r.height };
+    const ph = document.createElement('div'); ph.className = 'cardph'; ph.style.height = r.height + 'px';
+    el.after(ph); drag.ph = ph;
+    Object.assign(el.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', zIndex: 60 });
+    el.classList.add('dragging'); list.classList.add('sorting');
+    navigator.vibrate && navigator.vibrate(15);
+  };
+  const move = y => {
+    drag.el.style.top = (y - drag.off) + 'px';
+    const mid = y - drag.off + drag.h / 2;
+    const others = cards().filter(c => c !== drag.el);
+    const before = others.find(c => { const r = c.getBoundingClientRect(); return mid < r.top + r.height / 2; });
+    if (before) { if (drag.ph.nextSibling !== before) list.insertBefore(drag.ph, before); }
+    else if (list.lastElementChild !== drag.ph) list.appendChild(drag.ph);
+    /* scroll the screen when dragging near the top or bottom edge */
+    const sc = list.closest('.overlay') || document.scrollingElement;
+    if (y < 110) sc.scrollBy(0, -12); else if (y > innerHeight - 110) sc.scrollBy(0, 12);
+  };
+  const end = () => {
+    const el = drag.el; drag.ph.replaceWith(el);
+    el.removeAttribute('style'); el.style.background = el.dataset.bg; el.style.cursor = 'pointer';
+    el.classList.remove('dragging'); list.classList.remove('sorting'); drag = null;
+    /* the dragged card must not also open */
+    const stop = e => { e.stopPropagation(); e.preventDefault(); };
+    document.addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => document.removeEventListener('click', stop, true), 400);
+    /* new order of the visible cards, put back into the slots they occupy in the full list */
+    const ids = cards().map(c => c.dataset.id);
+    const slots = S.cards.map((c, i) => (filter === 'all' || c.kind === filter) ? i : -1).filter(i => i >= 0);
+    const byId = Object.fromEntries(S.cards.map(c => [c.id, c]));
+    const next = [...S.cards]; slots.forEach((s, k) => (next[s] = byId[ids[k]]));
+    if (next.some((c, i) => c !== S.cards[i])) { S.cards = next; Store.save(); toast('Card order saved'); }
+  };
+  cards().forEach(c => (c.dataset.bg = c.style.background));
+  /* touch: hold 0.4 s without moving, then drag; moving earlier just scrolls */
+  list.addEventListener('touchstart', e => {
+    const el = e.target.closest('.paycard[data-id]'); if (!el || e.touches.length > 1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+    timer = setTimeout(() => { timer = null; start(el, sy); }, 400);
+  }, { passive: true });
+  list.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    if (timer && (Math.abs(t.clientX - sx) > 8 || Math.abs(t.clientY - sy) > 8)) cancelTimer();
+    if (drag) { e.preventDefault(); move(t.clientY); }
+  }, { passive: false });
+  const tend = () => { cancelTimer(); if (drag) end(); };
+  list.addEventListener('touchend', tend); list.addEventListener('touchcancel', tend);
+  list.addEventListener('contextmenu', e => { if (e.target.closest('.paycard')) e.preventDefault(); });
+  /* mouse (computer): hold then drag too */
+  list.addEventListener('mousedown', e => {
+    const el = e.target.closest('.paycard[data-id]'); if (!el || e.button) return;
+    sx = e.clientX; sy = e.clientY;
+    timer = setTimeout(() => { timer = null; start(el, sy); }, 400);
+    const mm = ev => { if (timer && (Math.abs(ev.clientX - sx) > 6 || Math.abs(ev.clientY - sy) > 6)) cancelTimer(); if (drag) move(ev.clientY); };
+    const mu = () => { cancelTimer(); if (drag) end(); removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); };
+    addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+  });
+}
+
+/* ---------- scanning ---------- */
+let OCR_WORKER = null;
+function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
+async function ocrWorker(say) {
+  if (OCR_WORKER) return OCR_WORKER;
+  say('Getting the card reader ready… (first time takes a few seconds)');
+  if (!window.Tesseract) await loadScript('ocr/tesseract.min.js');
+  /* language data ships as a .js file (base64) so every host serves it */
+  if (!window.VAULTY_OCR_ENG) await loadScript('ocr/eng-traineddata.js');
+  const bin = atob(window.VAULTY_OCR_ENG), data = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+  /* hand the data to the reader through its own on-device cache (IndexedDB 'keyval-store'), so it downloads nothing */
+  await new Promise((ok, no) => {
+    const rq = indexedDB.open('keyval-store'); rq.onupgradeneeded = () => rq.result.createObjectStore('keyval');
+    rq.onerror = () => no(rq.error); rq.onsuccess = () => { const db = rq.result; const tx = db.transaction('keyval', 'readwrite'); tx.objectStore('keyval').put(data, 'vaultyocr/eng.traineddata'); tx.oncomplete = () => { db.close(); ok(); }; tx.onerror = () => no(tx.error); };
+  });
+  delete window.VAULTY_OCR_ENG;
+  const base = new URL('ocr/', location.href).href;
+  OCR_WORKER = await withTimeout(Tesseract.createWorker('eng', 1, {
+    workerPath: base + 'worker.min.js', corePath: base, langPath: base,
+    workerBlobURL: false, cachePath: 'vaultyocr', cacheMethod: 'readOnly', errorHandler: e => console.error(e),
+    logger: m => { if (m.status === 'recognizing text') say(`Reading the card… ${Math.round(m.progress * 100)}%`); else if (/load/.test(m.status)) say('Getting the card reader ready… (first time takes a few seconds)'); },
+  }), 90000, 'The card reader did not start');
+  await OCR_WORKER.setParameters({ tessedit_pageseg_mode: '11', preserve_interword_spaces: '1' });
+  return OCR_WORKER;
+}
+/* photo → canvas, upright, about 1600 px wide, grey, stretched contrast; inverted copy for light-on-dark cards */
+async function cardCanvases(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)) * (Math.max(bmp.width, bmp.height) < 1000 ? 1.6 : 1);
+  const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+  const mk = inv => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(bmp, 0, 0, w, h); const d = x.getImageData(0, 0, w, h), p = d.data;
+    let lo = 255, hi = 0; const g = new Uint8ClampedArray(w * h);
+    for (let i = 0, j = 0; i < p.length; i += 4, j++) { const v = (p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000; g[j] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
+    const span = Math.max(1, hi - lo);
+    for (let i = 0, j = 0; i < p.length; i += 4, j++) { let v = (g[j] - lo) * 255 / span; if (inv) v = 255 - v; p[i] = p[i + 1] = p[i + 2] = v; }
+    x.putImageData(d, 0, 0); return c;
+  };
+  const out = [mk(false), mk(true)]; bmp.close && bmp.close(); return out;
+}
+const luhn = s => { let t = 0; for (let i = 0; i < s.length; i++) { let d = +s[s.length - 1 - i]; if (i % 2) { d *= 2; if (d > 9) d -= 9; } t += d; } return t % 10 === 0; };
+const CARD_BANKS = [['state bank|sbi card|\\bsbi\\b', 'SBI'], ['hdfc', 'HDFC Bank'], ['icici', 'ICICI Bank'], ['axis', 'Axis Bank'], ['kotak', 'Kotak'], ['baroda|\\bbob\\b', 'Bank of Baroda'], ['punjab national|\\bpnb\\b', 'PNB'], ['canara', 'Canara Bank'], ['idfc', 'IDFC First'], ['indusind', 'IndusInd'], ['yes bank', 'Yes Bank'], ['american express|amex', 'American Express'], ['union bank', 'Union Bank'], ['bank of india', 'Bank of India'], ['indian bank', 'Indian Bank'], ['federal', 'Federal Bank'], ['au small|au bank', 'AU Bank'], ['rbl', 'RBL Bank'], ['hsbc', 'HSBC'], ['standard chartered', 'Standard Chartered'], ['citi', 'Citi'], ['onecard', 'OneCard']];
+/* pull number, expiry, name and bank out of the recognised text */
+function parseCardText(text) {
+  const out = {};
+  const fixDigits = s => s.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2');
+  /* number: groups of 4 (or 4-6-5 for Amex) on one line; fall back to any 13–19 digit run */
+  const cands = [];
+  text.split('\n').forEach(line => {
+    const m = line.match(/(?:[0-9OoIlSBZ|]{4,6}[ \-.]{0,3}){2,4}[0-9OoIlSBZ|]{1,6}/g) || [];
+    m.forEach(x => cands.push(fixDigits(x).replace(/\D/g, '')));
+  });
+  (text.replace(/[ \-.]/g, '').match(/\d{13,19}/g) || []).forEach(x => cands.push(x));
+  /* prefer a whole group that passes the checksum, longest usual length first; then a 16-digit part of a longer run */
+  const ok = s => luhn(s) && /^[2-6]/.test(s);
+  out.num = [16, 15, 19, 14, 13].map(n => cands.find(c => c.length === n && ok(c))).find(Boolean);
+  if (!out.num) find: for (const len of [16, 15]) for (const c of cands) for (let i = 0; i + len <= c.length; i++) { const s = c.slice(i, i + len); if (ok(s)) { out.num = s; break find; } }
+  if (!out.num) delete out.num;
+  /* expiry: MM/YY or MM/YYYY; with several (valid from / valid thru) take the latest */
+  const exps = [...text.matchAll(/\b(0[1-9]|1[0-2])\s?[\/\-]\s?(20)?(\d{2})\b/g)].map(m => ({ s: m[1] + '/' + m[3], v: +m[3] * 100 + +m[1] }));
+  if (exps.length) out.exp = exps.sort((a, b) => b.v - a.v)[0].s;
+  /* name: a line of 2–4 capital-letter words that isn't card wording */
+  const skip = /VALID|THRU|FROM|MONTH|YEAR|BANK|CARD|VISA|MASTER|RUPAY|DEBIT|CREDIT|PLATINUM|GOLD|SIGNATURE|CLASSIC|TITANIUM|WORLD|SELECT|MEMBER|SINCE|ELECTRONIC|INTERNATIONAL|AUTHORI[SZ]ED|SBI|HDFC|ICICI|AXIS|KOTAK|CONTACTLESS|BUSINESS|PREPAID|INFINITE|PLATINUM|REWARDS/;
+  for (const line of text.split('\n')) {
+    const l = line.replace(/[^A-Za-z .]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/^[A-Z][A-Z.]+( [A-Z][A-Z.]*){1,3}$/.test(l) && l.length >= 5 && l.length <= 26 && !skip.test(l)) { out.name = l.replace(/\./g, '. ').replace(/\s+/g, ' ').trim(); break; }
+  }
+  const low = text.toLowerCase();
+  const b = CARD_BANKS.find(([re]) => new RegExp(re).test(low)); if (b) out.bank = b[1];
+  if (/\bdebit\b/i.test(text)) out.kind = 'debit'; else if (/\bcredit\b/i.test(text)) out.kind = 'credit';
+  return out;
+}
+/* last try for the number: recognise digits only, so 1s are not read as dots or letters */
+async function digitsPass(w, cv) {
+  await w.setParameters({ tessedit_char_whitelist: '0123456789 ' });
+  try {
+    /* only accept a clean 4-4-4-4 (or Amex 4-6-5) group here: a guess that merely passes the checksum is worse than no answer */
+    const t = (await withTimeout(w.recognize(cv), 60000, 'Reading took too long')).data.text;
+    const g = (t.match(/\b\d{4} {1,3}\d{4} {1,3}\d{4} {1,3}\d{4}\b|\b3\d{3} {1,3}\d{6} {1,3}\d{5}\b/g) || []).map(x => x.replace(/\D/g, '')).find(x => luhn(x));
+    return g || '';
+  }
+  finally { await w.setParameters({ tessedit_char_whitelist: '' }); }
+}
+/* ask for a photo, read it, hand the results to fill(found) */
+function scanCardPhoto(fill) {
+  const fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*'; fi.setAttribute('capture', 'environment');
+  fi.onchange = async () => {
+    const file = fi.files[0]; if (!file) return;
+    const box = document.createElement('div'); box.className = 'modal-bg';
+    box.innerHTML = `<div class="modal" style="text-align:center"><div class="spin" style="margin:6px auto 14px"></div><b>Scanning card</b><p class="small muted" id="scmsg" style="margin-top:6px">Preparing the photo…</p><p class="small dim" style="margin-top:10px">Read on this phone only. The photo is not saved or sent anywhere.</p></div>`;
+    document.body.appendChild(box); const say = t => { const m = box.querySelector('#scmsg'); if (m) m.textContent = t; };
+    try {
+      const [norm, inv] = await cardCanvases(file);
+      const w = await ocrWorker(say);
+      let found = parseCardText((await withTimeout(w.recognize(norm), 60000, 'Reading took too long')).data.text);
+      if (!found.num || !found.exp) { say('Trying again for light text on a dark card…'); const more = parseCardText((await withTimeout(w.recognize(inv), 60000, 'Reading took too long')).data.text); found = Object.assign({}, more, found); }
+      if (!found.num) { say('Looking closely at the digits…'); found.num = await digitsPass(w, norm) || await digitsPass(w, inv); if (!found.num) delete found.num; }
+      box.remove(); fill(found);
+    } catch (e) { box.remove(); console.error(e); try { OCR_WORKER && OCR_WORKER.terminate(); } catch { } OCR_WORKER = null; toast('Could not scan: ' + (e.message || e) + '. Type the details instead.', 4500); }
+  };
+  fi.click();
+}
 
 /* boot */
 if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) {
