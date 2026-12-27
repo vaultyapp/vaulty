@@ -258,6 +258,26 @@ body:has(#main.withfab) .toast{bottom:calc(152px + var(--safe-b))}
 #cardlist .paycard.dragging{transform:scale(1.03);box-shadow:0 18px 40px rgba(0,0,0,.55);transition:none;opacity:.96}
 .cardph{border:2px dashed var(--line);border-radius:18px;margin-bottom:14px}
 .inp.scanned{border-color:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18)}
+
+/* stacked screens: only the top one is shown (also fixes iOS scroll freezing) */
+.overlay.under{visibility:hidden}
+.overlay{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+/* compact category picker */
+.catfield{margin-bottom:2px}
+.cfrow{display:flex;gap:8px}
+.cfbtn{display:flex;align-items:center;gap:10px;background:var(--card2);border:1.5px solid var(--line);border-radius:14px;height:52px;padding:0 12px;color:var(--text);font-size:15px;min-width:0}
+.cfbtn:first-child{flex:1.25}
+.cfbtn b{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.cfbtn .ico{flex:none}
+.cfic{width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none}
+.cfsub{flex:1;color:var(--muted);justify-content:center}
+.cfsub span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cfsub.set{color:var(--text);justify-content:space-between}
+.cfrecent{display:flex;gap:8px;overflow-x:auto;margin:10px -16px 0;padding:0 16px 2px;scrollbar-width:none}
+.cfrecent::-webkit-scrollbar{display:none}
+.cfrecent .chip{flex:none;display:flex;align-items:center;gap:6px;padding:7px 12px;font-size:13px}
+.catgrid.sm{grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:6px}
+.catgrid.sm button{padding:10px 2px 8px;font-size:11.5px;gap:5px;border-radius:12px}
 </style>
 </head>
 <body>
@@ -268,7 +288,7 @@ body:has(#main.withfab) .toast{bottom:calc(152px + var(--safe-b))}
 <script>'use strict';
 /* Vaulty — core: utilities, icons, encrypted storage, navigation, lock screen.
    Everything stays on this device. No network calls. designed by SM */
-const APP_VER = '1.8';
+const APP_VER = '1.8.1';
 let SWREG = null, NEWVER = '';
 
 /* ================= utilities ================= */
@@ -317,6 +337,7 @@ const IP = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
   chevd: '<path d="M6 9l6 6 6-6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
@@ -401,8 +422,8 @@ function applyCats() {
   Object.assign(INC_CATS, Object.fromEntries(Object.entries(BASE_INC).filter(([k]) => k !== 'other')));
   NOSPEND.clear(); NOSPEND.add('investment');
   if (S && S.cats) {
-    for (const [k, c] of Object.entries(S.cats.exp || {})) { if (k === 'other') continue; EXP_CATS[k] = [c.l, c.i, c.c]; if (c.ns) NOSPEND.add(k); else if (c.ns === false) NOSPEND.delete(k); }
-    for (const [k, c] of Object.entries(S.cats.inc || {})) if (k !== 'other') INC_CATS[k] = [c.l, c.i, c.c];
+    for (const [k, c] of Object.entries(S.cats.exp || {})) { if (k === 'other') continue; if (c.hide) { delete EXP_CATS[k]; NOSPEND.delete(k); continue; } EXP_CATS[k] = [c.l, c.i, c.c]; if (c.ns) NOSPEND.add(k); else if (c.ns === false) NOSPEND.delete(k); }
+    for (const [k, c] of Object.entries(S.cats.inc || {})) { if (k === 'other') continue; if (c.hide) { delete INC_CATS[k]; continue; } INC_CATS[k] = [c.l, c.i, c.c]; }
   }
   EXP_CATS.other = oth; INC_CATS.other = othI;
 }
@@ -650,12 +671,13 @@ function renderMainInner(m) {
 }
 function push(view) {   // view: {html(): string, after?(root)}
   const el = document.createElement('div'); el.className = 'overlay';
-  NAV.stack.push({ view, el }); document.body.appendChild(el); drawOverlay(NAV.stack.length - 1);
+  NAV.stack.push({ view, el }); document.body.appendChild(el); drawOverlay(NAV.stack.length - 1); markTop();
   history.pushState({ d: NAV.stack.length }, '');
 }
+function markTop() { NAV.stack.forEach((o, i) => o.el.classList.toggle('under', i < NAV.stack.length - 1)); }
 function drawOverlay(i) { const o = NAV.stack[i]; o.el.innerHTML = o.view.html(); o.view.after && o.view.after(o.el); }
 function pop(n = 1) { for (let i = 0; i < n && NAV.stack.length; i++) history.back(); }
-function popLocal() { const o = NAV.stack.pop(); if (o) { o.view.leave && o.view.leave(); o.el.remove(); } }
+function popLocal() { const o = NAV.stack.pop(); if (o) { o.view.leave && o.view.leave(); o.el.remove(); } markTop(); }
 window.addEventListener('popstate', () => { if (NAV.stack.length) { popLocal(); refresh(); } });
 function closeAll() { const n = NAV.stack.length; while (NAV.stack.length) popLocal(); if (n) history.go(-n); }
 function refresh() { renderMain(); NAV.stack.forEach((o, i) => { if (!o.view.form) drawOverlay(i); }); }
@@ -808,6 +830,7 @@ window.addEventListener('error', e => { try { if (KEY) toast('Something went wro
 window.addEventListener('unhandledrejection', e => { try { if (KEY) toast('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'error'), 4000); } catch { } });
 function startApp(firstRun = false) {
   $$('.overlay,.modal-bg,.viewer').forEach(e => e.remove());
+  setTimeout(() => { try { typeof autoCheck === 'function' && autoCheck(); } catch { } }, 2500);
   applyCats();
   const added = typeof runRecurring === 'function' ? runRecurring() : 0;
   $('#app').innerHTML = shell(); NAV.tab = 'home'; NAV.stack = []; lastActive = Date.now();
@@ -1338,8 +1361,7 @@ ACT.addTx = d => txForm(null, d.type || 'exp');
 ACT.editTx = d => txForm(S.tx.find(t => t.id === d.id));
 function txForm(t, type, pre) {
   const isNew = !t; t = t || Object.assign({ type, cat: type === 'inc' ? 'salary' : 'food', date: today(), amt: '', note: '', files: [] }, pre || {}, { files: [] });
-  const F = newFiles(t.files); let ty = t.type; const SP = { sub: t.sub || '' };
-  const catBox = (cats, v) => catGrid(cats, v).replace(/<\/div>$/, `<button type="button" data-newcat><span style="color:var(--muted)">${ic('plus', 'lg')}</span>New</button></div>`);
+  const F = newFiles(t.files); let ty = t.type; const CS = { cat: t.cat, sub: t.sub || '' };
   const linked = t.src ? (t.src.fuel ? 'fuel entry' : 'service entry') : '';
   push({
     form: true, leave: () => leaveFiles(F),
@@ -1347,8 +1369,7 @@ function txForm(t, type, pre) {
       ${linked ? `<div class="banner info">${ic('info')}<div>Created from a vehicle ${linked}. Editing here doesn't change that entry.</div></div>` : ''}
       <div class="seg" id="tyseg"><button data-ty="exp" class="${ty === 'exp' ? 'on' : ''}">Expense</button><button data-ty="inc" class="${ty === 'inc' ? 'on' : ''}">Income</button></div>
       <div class="amount"><span>₹</span><input id="t_amt" inputmode="decimal" placeholder="0" value="${esc(t.amt)}"></div>
-      <div class="sec" style="margin-top:4px"><h2 style="font-size:15px">Category</h2><button class="link" data-a="manageCats">Edit categories ${ic('chev', 'sm')}</button></div><div id="catbox">${catBox(ty === 'inc' ? INC_CATS : EXP_CATS, t.cat)}</div>
-      <div class="field"><label>Subcategory</label><div id="subbox"></div></div>
+      <div class="field"><label>Category</label>${catFieldHTML('t_cat')}</div>
       ${fld('Date', inp('t_date', t.date, 'type="date"'))}
       ${fld(ty === 'inc' ? 'Received in' : 'Paid with', paySelectHTML('t_pay', payValueOf(isNew && !(pre && (pre.payId || pre.acct || pre.pay)) ? null : t)))}
       ${fld('Note (optional)', inp('t_note', t.note, 'placeholder="e.g. Dinner with friends"'))}
@@ -1358,24 +1379,12 @@ function txForm(t, type, pre) {
     after: r => {
       bindFiles(r, F); bindPaySelect(r, 't_pay');
       const rp = r.querySelector('[data-tog="t_rep"]'); if (rp) rp.onclick = () => { r.querySelector('#t_rep').classList.toggle('on'); r.querySelector('#t_repf').classList.toggle('hidden', !isOn(r, 't_rep')); };
-      const curCat = () => r.querySelector('#catg').dataset.val;
-      const drawSubs = bindSubPicker(r.querySelector('#subbox'), () => [ty, curCat()], SP);
-      const wireCats = () => { bindPicker(r, '#catg'); r.querySelector('#catg').addEventListener('pick', () => { SP.sub = ''; drawSubs(); }); };
-      const redrawCats = v => { r.querySelector('#catbox').innerHTML = catBox(ty === 'inc' ? INC_CATS : EXP_CATS, v); wireCats(); drawSubs(); };
-      wireCats();
-      r.querySelector('#catbox').addEventListener('click', async e => {
-        if (!e.target.closest('[data-newcat]')) return;
-        const n = await askText(`New ${ty === 'inc' ? 'income' : 'expense'} category`, { placeholder: 'e.g. Groceries', note: 'You can set its icon, colour and subcategories later in Edit categories.' });
-        if (!n || !n.trim()) return;
-        const cats = ty === 'inc' ? INC_CATS : EXP_CATS; const ex = Object.entries(cats).find(([, c]) => c[0].toLowerCase() === n.trim().toLowerCase());
-        let key = ex && ex[0];
-        if (!key) { key = 'c_' + n.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 20) + uid().slice(-3); S.cats[ty][key] = { l: n.trim(), i: newCatIcon(n), c: CAT_COLORS[(Object.keys(S.cats.exp).length + Object.keys(S.cats.inc).length) % CAT_COLORS.length] }; applyCats(); Store.save(); }
-        SP.sub = ''; redrawCats(key);
-      });
+      const drawCat = bindCatField(r, 't_cat', () => ty, CS);
+      const curCat = () => CS.cat, SP = CS;
       r.querySelector('#tyseg').onclick = e => {
         const b = e.target.closest('[data-ty]'); if (!b || b.dataset.ty === ty) return; ty = b.dataset.ty;
         r.querySelectorAll('#tyseg button').forEach(x => x.classList.toggle('on', x === b));
-        SP.sub = ''; redrawCats(ty === 'inc' ? 'salary' : 'food');
+        CS.sub = ''; CS.cat = ty === 'inc' ? 'salary' : (topCats('exp', 1)[0] || 'food'); drawCat();
         r.querySelector('#tsave').textContent = 'Save ' + (ty === 'inc' ? 'income' : 'expense');
       };
       if (isNew) setTimeout(() => r.querySelector('#t_amt').focus(), 200);
@@ -2580,7 +2589,9 @@ const KW_CATS = [
 ];
 const normKey = s => String(s || '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\b(upi|pvt|ltd|private|limited|india|payments?|technologies|tech|services|store|stores|the|com)\b/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ');
 function findCustom(label) { const e = Object.entries(EXP_CATS).find(([, c]) => c[0].toLowerCase() === label); return e ? e[0] : null; }
-function suggestCat(merchant, type, text) {
+/* never suggest a category that was deleted */
+function suggestCat(merchant, type, text) { const r = suggestCat0(merchant, type, text); if (!(type === 'inc' ? INC_CATS : EXP_CATS)[r.cat]) r.cat = 'other'; return r; }
+function suggestCat0(merchant, type, text) {
   const key = normKey(merchant);
   if (key && S.rules && S.rules[type + '|' + key]) return { cat: S.rules[type + '|' + key], why: 'learned' };
   const cats = type === 'inc' ? INC_CATS : EXP_CATS;
@@ -2832,7 +2843,9 @@ ACT.manageCats = () => {
         <div class="card tight">${Object.entries(cats).map(([k, c]) => { const n = subsOf(T, k).length;
           return `<div class="row click" data-a="openCat" data-type="${T}" data-k="${k}">${badge(c[1], c[2])}<div class="main"><div class="t">${esc(c[0])}</div>
             <div class="s">${used[T + '|' + k] || 0} transactions${n ? ` · ${n} subcategor${n === 1 ? 'y' : 'ies'}` : ''}${T === 'exp' && NOSPEND.has(k) ? ' · not spending' : ''}</div></div>${ic('chev', 'sm')}</div>`; }).join('')}</div>
-        <p class="small muted">Tap a category to add subcategories, rename it, change its icon or colour, or merge it into another.</p></div>`;
+        <p class="small muted">Tap a category to add subcategories, rename, recolour, merge or delete it.</p>
+        ${(() => { const hid = Object.entries(S.cats[T] || {}).filter(([, c]) => c.hide); const B = T === 'inc' ? BASE_INC : BASE_EXP;
+          return hid.length ? `<div class="sec"><h2 style="font-size:15px">Deleted built-in categories</h2></div><div class="card tight">${hid.map(([x]) => `<div class="row"><div class="main"><div class="t">${esc((B[x] || ['?'])[0])}</div></div><button class="link" data-a="restoreCat" data-type="${T}" data-k="${x}">Restore</button></div>`).join('')}</div>` : ''; })()}</div>`;
     },
     after: r => r.querySelector('#ctype').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { T = b.dataset.v; drawOverlay(NAV.stack.findIndex(o => o.el === r)); } },
   });
@@ -2850,7 +2863,8 @@ ACT.openCat = d => {
         <div class="sec"><h2>Subcategories</h2><button class="link" data-a="newSub" data-type="${type}" data-k="${k}">${ic('plus', 'sm')} Add</button></div>
         <div class="card tight">${subs.length ? subs.map(s => `<div class="row click" data-a="editSub" data-type="${type}" data-k="${k}" data-s="${esc(s)}"><div class="main"><div class="t">${esc(s)}</div><div class="s">${cnt[s] || 0} transactions</div></div>${ic('edit', 'sm')}</div>`).join('')
           : `<div class="empty">No subcategories yet. Add some (for Food: Restaurants, Groceries, Snacks) to see finer detail in Reports.</div>`}</div>
-        <button class="btn" data-a="newSub" data-type="${type}" data-k="${k}">${ic('plus')} Add subcategory</button></div>`;
+        <button class="btn" data-a="newSub" data-type="${type}" data-k="${k}">${ic('plus')} Add subcategory</button>
+        ${k !== 'other' ? `<button class="btn danger" data-a="delCat" data-type="${type}" data-k="${k}" data-pops="1">Delete category</button>` : ''}</div>`;
     },
   });
 };
@@ -2875,6 +2889,28 @@ ACT.editSub = d => {
   });
 };
 ACT.editCatMeta = d => catForm(d.type, d.k);
+/* delete a category: its transactions (and repeating entries) move to the category you pick; built-in ones are hidden and can be restored */
+ACT.delCat = d => {
+  const { type, k } = d; const cats = type === 'inc' ? INC_CATS : EXP_CATS; const c = cats[k]; if (!c || k === 'other') return;
+  const n = S.tx.filter(t => t.type === type && t.cat === k).length + (S.recurring || []).filter(x => x.type === type && x.cat === k).length;
+  modal(`<h3>Delete ${esc(c[0])}?</h3><p class="muted" style="margin:6px 0 14px">${n ? `${n} entr${n === 1 ? 'y uses' : 'ies use'} it. Move ${n === 1 ? 'it' : 'them'} to:` : 'Nothing uses it.'}</p>
+    ${n ? fld('Move entries to', sel('dc_to', Object.fromEntries(Object.entries(cats).filter(([x]) => x !== k).map(([x, v]) => [x, v[0]])), 'other')) : ''}
+    ${n ? `<p class="small muted" style="margin-top:-6px">Their subcategory labels go with them.</p>` : ''}
+    <button class="btn danger" id="dc_ok">Delete category</button><button class="btn ghost" id="dc_no">Cancel</button>`, (el, close) => {
+    el.querySelector('#dc_no').onclick = close;
+    el.querySelector('#dc_ok').onclick = async () => {
+      const to = n ? el.querySelector('#dc_to').value : 'other';
+      S.tx.forEach(t => { if (t.type === type && t.cat === k) t.cat = to; });
+      (S.recurring || []).forEach(x => { if (x.type === type && x.cat === k) x.cat = to; });
+      const sk = subKey(type, k); if (S.subs && S.subs[sk]) { if (to !== 'other') S.subs[subKey(type, to)] = [...new Set([...(S.subs[subKey(type, to)] || []), ...S.subs[sk]])]; delete S.subs[sk]; }
+      if (S.rules) for (const [m, v] of Object.entries(S.rules)) if (m.startsWith(type + '|') && v === k) S.rules[m] = to;
+      if (isBuiltIn(type, k)) S.cats[type][k] = Object.assign({}, S.cats[type][k] || { l: c[0], i: c[1], c: c[2] }, { hide: true }); else delete S.cats[type][k];
+      applyCats(); close(); await Store.saveNow(); toast(`${c[0]} deleted`);
+      if (d.pops) pop(Math.min(+d.pops, NAV.stack.length)); setTimeout(refresh, 40);
+    };
+  });
+};
+ACT.restoreCat = async d => { const c = S.cats[d.type][d.k]; if (!c) return; delete c.hide; if (!c.l || (c.l === (d.type === 'inc' ? BASE_INC : BASE_EXP)[d.k][0] && !c.ns && c.ns !== false)) delete S.cats[d.type][d.k]; applyCats(); await Store.saveNow(); toast('Restored'); refresh(); };
 function catForm(type, k) {
   const isNew = !k; const cats = type === 'inc' ? INC_CATS : EXP_CATS;
   const cur = k ? cats[k] : ['', 'bag', CAT_COLORS[(Object.keys(S.cats.exp).length + Object.keys(S.cats.inc).length) % CAT_COLORS.length]];
@@ -2891,7 +2927,7 @@ function catForm(type, k) {
       ${!isNew ? fld('Merge into another category (optional)', sel('cf_m', { '': "Don't merge", ...Object.fromEntries(Object.entries(cats).filter(([x]) => x !== k).map(([x, c]) => [x, c[0]])) }, '')) : ''}
       <button class="btn" id="cf_ok">${isNew ? 'Create category' : 'Save'}</button>
       ${!isNew && isBuiltIn(type, k) && S.cats[type][k] ? `<button class="btn ghost" id="cf_reset">Reset to original name and look</button>` : ''}
-      ${!isNew && !isBuiltIn(type, k) ? `<button class="btn danger" id="cf_del">Delete category</button>` : ''}</div>`,
+      ${!isNew && k !== 'other' ? `<button class="btn danger" id="cf_del">Delete category</button>` : ''}</div>`,
     after: r => {
       bindToggles(r);
       const prev = () => (r.querySelector('#cprev').innerHTML = badge(icon, col, 'lg'));
@@ -2914,14 +2950,70 @@ function catForm(type, k) {
         applyCats(); commit(); toast(isNew ? 'Category created' : 'Saved');
       };
       const rs = r.querySelector('#cf_reset'); if (rs) rs.onclick = async () => { delete S.cats[type][k]; applyCats(); commit(); };
-      const dl = r.querySelector('#cf_del'); if (dl) dl.onclick = async () => {
-        const n = S.tx.filter(t => t.type === type && t.cat === k).length;
-        if (!(await confirmBox(`Delete ${esc(cur[0])}?`, n ? `Its ${n} transactions move to Other.` : 'It has no transactions.'))) return;
-        S.tx.forEach(t => { if (t.type === type && t.cat === k) t.cat = 'other'; }); delete S.cats[type][k]; if (S.subs) delete S.subs[subKey(type, k)];
-        applyCats(); await Store.saveNow(); pop(2); setTimeout(refresh, 40);
-      };
+      const dl = r.querySelector('#cf_del'); if (dl) dl.onclick = () => ACT.delCat({ type, k, pops: 2 });
     },
   });
+}
+
+/* ---------- compact category picker for forms ----------
+   One row: [icon Category ▾] [Subcategory ▾], plus one scrolling line of your most-used categories.
+   Tapping opens a bottom sheet: categories first, then that category's subcategories. */
+function catFieldHTML(id) { return `<div class="catfield" id="${id}"></div>`; }
+function topCats(type, n = 8) {
+  const cats = type === 'inc' ? INC_CATS : EXP_CATS, since = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10), c = {};
+  for (const t of S.tx) if (t.type === type && t.date >= since && cats[t.cat]) c[t.cat] = (c[t.cat] || 0) + 1;
+  const ks = Object.keys(c).sort((a, b) => c[b] - c[a]);
+  for (const k of Object.keys(cats)) if (ks.length < n && !ks.includes(k) && k !== 'other') ks.push(k);
+  return ks.slice(0, n);
+}
+function bindCatField(root, id, getType, st, onChange) {
+  const box = root.querySelector('#' + id);
+  const cats = () => getType() === 'inc' ? INC_CATS : EXP_CATS;
+  const draw = () => {
+    const ty = getType(), C = cats(); if (!C[st.cat]) st.cat = Object.keys(C)[0];
+    const [l, i, c] = C[st.cat], subs = subsOf(ty, st.cat);
+    box.innerHTML = `<div class="cfrow"><button type="button" class="cfbtn" data-cf="cat"><span class="cfic" style="background:${c}22;color:${c}">${ic(i)}</span><b>${esc(l)}</b>${ic('down', 'sm')}</button>
+      <button type="button" class="cfbtn cfsub ${st.sub ? 'set' : ''}" data-cf="sub">${st.sub ? `<span>${esc(st.sub)}</span>${ic('down', 'sm')}` : `${ic('plus', 'sm')}<span>${subs.length ? 'Subcategory' : 'Add sub'}</span>`}</button></div>
+      <div class="cfrecent">${topCats(ty).map(k => `<button type="button" class="chip ${k === st.cat ? 'on' : ''}" data-cq="${k}"><span style="color:${C[k][2]}">${ic(C[k][1], 'sm')}</span>${esc(C[k][0])}</button>`).join('')}</div>`;
+  };
+  const set = (cat, sub) => { if (cat !== st.cat) st.sub = ''; st.cat = cat; if (sub !== undefined) st.sub = sub; draw(); onChange && onChange(); };
+  const sheet = step => {
+    const ty = getType();
+    modal('<div id="cfs"></div>', (el, close) => {
+      const S1 = () => { const C = cats();
+        el.querySelector('#cfs').innerHTML = `<div class="sec" style="margin-top:0"><h2 style="font-size:17px">Category</h2><button class="link" data-x="edit">Edit ${ic('chev', 'sm')}</button></div>
+          <div class="catgrid sm">${Object.entries(C).map(([k, [l, i, c]]) => `<button type="button" data-k="${k}" class="${k === st.cat ? 'on' : ''}"><span style="color:${c}">${ic(i)}</span>${esc(l)}</button>`).join('')}
+          <button type="button" data-x="newcat"><span style="color:var(--muted)">${ic('plus')}</span>New</button></div>`; };
+      const S2 = () => { const C = cats(), [l, i, c] = C[st.cat], subs = subsOf(ty, st.cat);
+        el.querySelector('#cfs').innerHTML = `<div class="sec" style="margin-top:0"><button class="link" data-x="back" style="font-size:15px">${ic('back', 'sm')} Categories</button><span></span></div>
+          <div style="display:flex;gap:10px;align-items:center;margin:2px 0 12px">${badge(i, c)}<b style="font-size:17px">${esc(l)}</b><span class="small muted">· subcategory</span></div>
+          <div class="chips" style="flex-wrap:wrap;overflow:visible;margin:0 0 6px"><button type="button" class="chip ${!st.sub ? 'on' : ''}" data-s="">None</button>
+          ${subs.map(s => `<button type="button" class="chip ${s === st.sub ? 'on' : ''}" data-s="${esc(s)}">${esc(s)}</button>`).join('')}
+          <button type="button" class="chip" data-x="newsub">${ic('plus', 'sm')} New</button></div>`; };
+      (step === 'sub' ? S2 : S1)();
+      el.addEventListener('click', async e => {
+        const k = e.target.closest('[data-k]'), s = e.target.closest('[data-s]'), x = e.target.closest('[data-x]');
+        if (k) { set(k.dataset.k); if (subsOf(ty, st.cat).length) S2(); else close(); return; }
+        if (s) { set(st.cat, s.dataset.s); close(); return; }
+        if (!x) return; const a = x.dataset.x;
+        if (a === 'back') S1();
+        else if (a === 'edit') { close(); ACT.manageCats(); }
+        else if (a === 'newsub') { const n = await askText(`New subcategory in ${cats()[st.cat][0]}`, { placeholder: 'e.g. Restaurants' }); if (n && n.trim()) { addSub(ty, st.cat, n); Store.save(); set(st.cat, n.trim()); close(); } }
+        else if (a === 'newcat') {
+          const n = await askText(`New ${ty === 'inc' ? 'income' : 'expense'} category`, { placeholder: 'e.g. Groceries', note: 'You can set its icon, colour and subcategories later in Edit categories.' });
+          if (!n || !n.trim()) return;
+          const ex = Object.entries(cats()).find(([, c]) => c[0].toLowerCase() === n.trim().toLowerCase()); let key = ex && ex[0];
+          if (!key) { key = 'c_' + n.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 20) + uid().slice(-3); S.cats[ty][key] = { l: n.trim(), i: newCatIcon(n), c: CAT_COLORS[(Object.keys(S.cats.exp).length + Object.keys(S.cats.inc).length) % CAT_COLORS.length] }; applyCats(); Store.save(); }
+          set(key); close();
+        }
+      });
+    });
+  };
+  box.addEventListener('click', e => {
+    const q = e.target.closest('[data-cq]'); if (q) return set(q.dataset.cq);
+    const b = e.target.closest('[data-cf]'); if (b) sheet(b.dataset.cf);
+  });
+  draw(); return draw;
 }
 
 /* Vaulty — payment methods: cash, your saved cards, UPI IDs, bank accounts, wallets */
@@ -3090,15 +3182,14 @@ ACT.editRec = d => recForm((S.recurring || []).find(r => r.id === d.id));
 function recForm(r, pre = {}) {
   const isNew = !r;
   const o = Object.assign({ type: 'exp', cat: 'bills', sub: '', amt: '', note: '', freq: 'monthly', next: today(), end: '' }, pre, r || {});
-  let ty = o.type; const SP = { sub: o.sub };
+  let ty = o.type; const SP = { cat: o.cat, sub: o.sub };
   push({
     form: true,
     html: () => `<div class="screen">${bar(isNew ? 'New repeating entry' : 'Repeating entry', isNew ? '' : `<button class="iconbtn" data-a="delRec" data-id="${r.id}" aria-label="Delete">${ic('trash')}</button>`)}
       <div class="seg" id="rty"><button data-v="exp" class="${ty === 'exp' ? 'on' : ''}">Expense</button><button data-v="inc" class="${ty === 'inc' ? 'on' : ''}">Income</button></div>
       <div class="amount"><span>₹</span><input id="rc_amt" inputmode="decimal" placeholder="0" value="${esc(o.amt)}"></div>
       ${fld('What is it', inp('rc_note', o.note, 'placeholder="e.g. House rent, SBI SIP, Car EMI, Salary"'))}
-      <div id="rcat">${catGrid(ty === 'inc' ? INC_CATS : EXP_CATS, o.cat, 'rcg')}</div>
-      <div class="field"><label>Subcategory</label><div id="rsub"></div></div>
+      <div class="field"><label>Category</label>${catFieldHTML('rc_cat')}</div>
       ${fld(ty === 'inc' ? 'Received in' : 'Paid with', paySelectHTML('rc_pay', isNew ? payValueOf(null) : (o.payId || payValueOf({ pay: o.pay, acct: o.acct }))))}
       <div class="two">${fld('Repeats', sel('rc_f', REC_FREQ, o.freq))}${fld(isNew ? 'First date' : 'Next date', inp('rc_n', o.next, 'type="date"'))}</div>
       ${fld('Ends on (optional)', inp('rc_e', o.end, 'type="date"'))}
@@ -3107,10 +3198,8 @@ function recForm(r, pre = {}) {
       <button class="btn" id="rc_ok">${isNew ? 'Start repeating' : 'Save'}</button></div>`,
     after: rt => {
       bindToggles(rt); bindPaySelect(rt, 'rc_pay');
-      const cur = () => rt.querySelector('#rcg').dataset.val;
-      const drawSubs = bindSubPicker(rt.querySelector('#rsub'), () => [ty, cur()], SP);
-      const wire = () => { bindPicker(rt, '#rcg'); rt.querySelector('#rcg').addEventListener('pick', () => { SP.sub = ''; drawSubs(); }); }; wire();
-      rt.querySelector('#rty').onclick = e => { const b = e.target.closest('[data-v]'); if (!b || b.dataset.v === ty) return; ty = b.dataset.v; rt.querySelectorAll('#rty button').forEach(x => x.classList.toggle('on', x === b)); rt.querySelector('#rcat').innerHTML = catGrid(ty === 'inc' ? INC_CATS : EXP_CATS, ty === 'inc' ? 'salary' : 'bills', 'rcg'); SP.sub = ''; wire(); drawSubs(); };
+      const drawCat = bindCatField(rt, 'rc_cat', () => ty, SP); const cur = () => SP.cat;
+      rt.querySelector('#rty').onclick = e => { const b = e.target.closest('[data-v]'); if (!b || b.dataset.v === ty) return; ty = b.dataset.v; rt.querySelectorAll('#rty button').forEach(x => x.classList.toggle('on', x === b)); SP.cat = ty === 'inc' ? 'salary' : 'bills'; SP.sub = ''; drawCat(); };
       rt.querySelector('#rc_ok').onclick = () => {
         const amt = num(val(rt, 'rc_amt')); if (amt <= 0) return toast('Enter the amount');
         const next = val(rt, 'rc_n'); if (!next) return toast('Pick a date');
@@ -3461,7 +3550,7 @@ async function checkUpdate(quiet = true) {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); const j = await r.json();
     NEWVER = verNewer(j.v, APP_VER) ? j.v : '';
     if (!quiet) { if (NEWVER) updatePrompt(); else toast(`You have the latest version (v${APP_VER})`); }
-    if (NEWVER && quiet && S) refresh();
+    if (NEWVER && quiet && S) { refresh(); announceUpdate(); }
     return NEWVER;
   } catch { if (!quiet) toast("Couldn't check: no internet? Your data is safe either way."); return ''; }
 }
@@ -3481,8 +3570,16 @@ ACT.doUpdate = async () => {
   } catch { }
   location.replace(location.pathname + '?v=' + Date.now());
 };
-/* quiet check shortly after the app opens, at most every 6 hours */
-setTimeout(() => { try { const last = +localStorage.getItem('vaulty-uc') || 0; if (Date.now() - last > 6 * 3600e3) { localStorage.setItem('vaulty-uc', Date.now()); checkUpdate(true); } } catch { checkUpdate(true); } }, 4000);
+/* tell the person about a new version with a pop-up: once a day per version (the Home banner stays until they update) */
+function announceUpdate() {
+  if (!NEWVER || !KEY || $('.modal-bg') || $('.lock')) return;
+  try { const k = 'vaulty-un', seen = JSON.parse(localStorage.getItem(k) || '{}'); if (seen.v === NEWVER && Date.now() - seen.t < 20 * 3600e3) return; localStorage.setItem(k, JSON.stringify({ v: NEWVER, t: Date.now() })); } catch { }
+  updatePrompt();
+}
+/* check whenever the app is opened or brought back to the screen (at most every 30 minutes; only version.json is fetched) */
+function autoCheck() { try { const last = +localStorage.getItem('vaulty-uc') || 0; if (Date.now() - last < 30 * 60e3) { if (NEWVER) announceUpdate(); return; } localStorage.setItem('vaulty-uc', Date.now()); } catch { } checkUpdate(true); }
+setTimeout(autoCheck, 4000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(autoCheck, 1500); });
 
 /* Vaulty — family profiles. One PIN; each member has their own complete set of records. */
 const RELS = { self: 'Self', spouse: 'Spouse', son: 'Son', daughter: 'Daughter', father: 'Father', mother: 'Mother', other: 'Other' };
