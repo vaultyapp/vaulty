@@ -288,7 +288,7 @@ body:has(#main.withfab) .toast{bottom:calc(152px + var(--safe-b))}
 <script>'use strict';
 /* Vaulty — core: utilities, icons, encrypted storage, navigation, lock screen.
    Everything stays on this device. No network calls. designed by SM */
-const APP_VER = '1.8.1';
+const APP_VER = '1.9';
 let SWREG = null, NEWVER = '';
 
 /* ================= utilities ================= */
@@ -1112,6 +1112,7 @@ TABS.home = () => {
       <button class="iconbtn" data-a="settings" aria-label="Settings">${ic('gear')}</button>
       <button data-a="profiles" aria-label="Profiles">${memAvatar(curMember())}</button></div>
     <div class="hero"><h2>${F.active === 'me' || F.members.length < 2 ? `${greet}${S.profile.name ? ', ' + esc(S.profile.name.split(' ')[0]) : ''} 👋` : `${esc(curMember().name)}'s records`}</h2><div class="muted">Organise. Track. Stay in control.</div></div>
+    ${recvBanner()}
     ${NEWVER ? `<div class="banner info" data-a="updatePrompt" style="cursor:pointer">${ic('download')}<div style="flex:1"><b>Update available: v${esc(NEWVER)}.</b> Tap to update. Your data stays as it is.</div></div>` : ''}
     ${needBackup ? `<div class="banner">${ic('alert')}<div style="flex:1"><b>Time for a backup.</b> ${S.settings.lastBackup ? 'Last one was ' + fmtD(S.settings.lastBackup) + '.' : "You haven't made one yet."} If this phone is lost, a backup is the only way back.</div><button class="link" data-a="backup" style="color:var(--warn)">Back up</button></div>` : ''}
     <div class="card" data-a="tab" data-t="money" style="cursor:pointer">
@@ -3142,7 +3143,7 @@ function recNext(r, from) {
 function runRecurring() {
   if (!F) return runRecurringOne();
   const keep = S; let n = 0;
-  for (const id of Object.keys(F.data)) { S = F.data[id]; n += runRecurringOne(); }
+  for (const id of Object.keys(F.data)) { if ((F.members.find(m => m.id === id) || {}).recv) continue; /* the sender's phone adds these */ S = F.data[id]; n += runRecurringOne(); }
   S = keep; return n;
 }
 function runRecurringOne() {
@@ -3602,14 +3603,15 @@ function memberStripOld() {
 ACT.profiles = () => {
   const cur = F.active;
   modal(`<h3>Family profiles</h3><p class="small muted" style="margin:2px 0 12px">Each person's money, vault, vehicles, health and house records are kept separately.</p>
-    <div class="card tight">${F.members.map(m => `<div class="row click" data-sw="${m.id}">${memAvatar(m)}<div class="main"><div class="t">${esc(m.name)}</div><div class="s">${RELS[m.rel] || ''}</div></div>${m.id === cur ? `<span class="good">${ic('check')}</span>` : ''}</div>`).join('')}</div>
+    <div class="card tight">${F.members.map(m => `<div class="row click" data-sw="${m.id}">${memAvatar(m)}<div class="main"><div class="t">${esc(m.name)}</div><div class="s">${RELS[m.rel] || ''}${m.recv ? ` · shared by them, ${fmtD(m.recv.made.slice(0, 10))}` : ''}</div></div>${m.id === cur ? `<span class="good">${ic('check')}</span>` : ''}</div>`).join('')}</div>
     ${F.members.length > 1 ? `<button class="btn ghost" data-fx="overview">${ic('user')} Family overview</button>` : ''}
     <button class="btn ghost" data-fx="add">${ic('plus')} Add family member</button>
+    <div class="two" style="gap:8px"><button class="btn ghost" data-fx="share" style="margin:0">${ic('share')} Share with family</button><button class="btn ghost" data-fx="import" style="margin:0">${ic('download')} Import family file</button></div>
     <button class="btn ghost" data-fx="settings">${ic('gear')} Settings</button>`, (el, close) => {
     el.addEventListener('click', e => {
       const r = e.target.closest('[data-sw]'); if (r) { close(); switchMember(r.dataset.sw); return; }
       const b = e.target.closest('[data-fx]'); if (!b) return; close();
-      ({ overview: () => ACT.familyOverview(), add: () => memberForm(null), settings: () => ACT.settings() })[b.dataset.fx]();
+      ({ overview: () => ACT.familyOverview(), add: () => memberForm(null), settings: () => ACT.settings(), share: () => ACT.shareProfile(), import: () => ACT.importShare() })[b.dataset.fx]();
     });
   });
 };
@@ -4742,6 +4744,141 @@ function scanCardPhoto(fill) {
     } catch (e) { box.remove(); console.error(e); try { OCR_WORKER && OCR_WORKER.terminate(); } catch { } OCR_WORKER = null; toast('Could not scan: ' + (e.message || e) + '. Type the details instead.', 4500); }
   };
   fi.click();
+}
+
+/* Vaulty — family share files.
+   No server: a person exports chosen sections of a profile as one file, locked with the family passphrase,
+   and sends it (WhatsApp, AirDrop, email). Importing it adds that person's profile, or updates it if it is already there.
+   The passphrase is never put in the file; tell it to family members in person. */
+const SHARE_SECTIONS = [
+  ['money', 'Money', 'Transactions, repeating entries, card bills, categories', ['tx', 'recurring', 'cardPays', 'payModes', 'rules'], true],
+  ['payslips', 'Payslips', 'Payslips and pay codes', ['payslips', 'payCodes'], true],
+  ['networth', 'Net worth', 'Assets, loans, net worth history', ['assets', 'loans', 'nwHist'], true],
+  ['health', 'Health', 'Vitals, medicines, tests, visits, insurance, vaccines', ['health'], true],
+  ['vehicles', 'Vehicles', 'Vehicles, fuel and service', ['vehicles', 'fuel', 'service'], true],
+  ['house', 'House', 'Property, bills, repairs, appliances', ['homes', 'utils', 'repairs', 'appliances'], true],
+  ['docs', 'Documents and notes', 'Documents, notes', ['docs', 'notes'], true],
+  ['reminders', 'Reminders', 'Renewals and due dates', ['reminders'], true],
+  ['cards', 'Cards', 'Card numbers, expiry, CVV if saved', ['cards'], false],
+  ['passwords', 'Passwords', 'Saved logins and passwords', ['passwords'], false],
+];
+const isRecv = m => !!(m && m.recv);
+
+/* the family passphrase is kept inside the locked vault so you don't retype it every time */
+function askFamilyPass(forSending) {
+  const saved = F.familyPass || '';
+  return new Promise(res => {
+    modal(`<h3>Family passphrase</h3>
+      <p class="small muted" style="margin:4px 0 12px">${forSending ? 'The file is locked with this. Everyone in the family uses the same one.' : 'Enter the passphrase the file was locked with.'} It is never put in the file: <b>tell it to family members in person</b>, not on WhatsApp.</p>
+      <div class="field"><input class="inp" type="password" id="fp1" placeholder="At least 8 characters" value="${esc(saved)}" autocomplete="off"></div>
+      <label class="small muted" style="display:flex;gap:8px;align-items:center;margin:-4px 0 10px"><input type="checkbox" id="fpshow"> Show</label>
+      <div id="fpm" class="small bad" style="min-height:18px;margin-bottom:6px"></div>
+      <button class="btn" id="fpok">Continue</button><button class="btn ghost" id="fpno">Cancel</button>`, (el, close) => {
+      const i = el.querySelector('#fp1');
+      el.querySelector('#fpshow').onchange = e => (i.type = e.target.checked ? 'text' : 'password');
+      el.querySelector('#fpno').onclick = () => { close(); res(null); };
+      el.querySelector('#fpok').onclick = () => {
+        const p = i.value; if (p.length < 8) { el.querySelector('#fpm').textContent = 'Use at least 8 characters.'; return; }
+        close(); res(p);
+      };
+      setTimeout(() => i.focus(), 100);
+    });
+  });
+}
+
+/* ---------- send ---------- */
+ACT.shareProfile = () => {
+  const own = F.members.filter(m => !isRecv(m)); if (!own.length) return toast('No profile of your own to share');
+  let who = isRecv(curMember()) ? own[0].id : F.active;
+  const last = (F.shareSecs && F.shareSecs[who]) || null;
+  push({
+    form: true,
+    html: () => `<div class="screen">${bar('Share with family')}
+      <p class="small muted" style="margin:-4px 0 14px">Makes one locked file of the sections you pick. Send it to family members; when they import it, your profile appears in their Vaulty. Send a new file whenever you want them to see your latest records.</p>
+      ${own.length > 1 ? fld('Profile to share', sel('sh_who', Object.fromEntries(own.map(m => [m.id, m.name])), who)) : ''}
+      <div class="sec"><h2 style="font-size:15px">What to share</h2></div>
+      <div class="card tight" id="sh_secs">${SHARE_SECTIONS.map(([k, l, s, , def]) => tog('sh_' + k, l, last ? last.includes(k) : def, s)).join('')}</div>
+      <p class="small muted" style="margin:-4px 2px 12px">Passwords and Cards are off unless you turn them on. Anyone with the file and the passphrase can read what you include.</p>
+      ${tog('sh_files', 'Include photos and PDFs', true, 'Receipts, documents, payslip PDFs. Makes the file bigger.')}
+      <button class="btn" id="sh_go">${ic('share')} Create share file</button></div>`,
+    after: r => {
+      bindToggles(r);
+      const ws = r.querySelector('#sh_who'); if (ws) ws.onchange = () => { who = ws.value; };
+      r.querySelector('#sh_go').onclick = async () => {
+        const secs = SHARE_SECTIONS.map(x => x[0]).filter(k => isOn(r, 'sh_' + k)); if (!secs.length) return toast('Pick at least one section');
+        const pass = await askFamilyPass(true); if (!pass) return;
+        const withFiles = isOn(r, 'sh_files');
+        toast('Creating share file…', 5000);
+        try {
+          const m = F.members.find(x => x.id === who), db = F.data[who];
+          if (!m.sid) m.sid = 's' + uid() + uid();
+          const part = { profile: { name: m.name }, cats: db.cats, subs: db.subs };
+          for (const [k, , , fields] of SHARE_SECTIONS) if (secs.includes(k)) for (const f of fields) part[f] = db[f];
+          const payload = { sid: m.sid, name: m.name, color: m.color, rel: m.rel, sections: secs, db: part };
+          const salt = crypto.getRandomValues(new Uint8Array(16)); const k = await deriveKey(pass, salt);
+          const d = await encJSON(k, payload); const files = [];
+          if (withFiles) for (const id of [...new Set(filesIn(part))]) {
+            const e0 = await IDB.get('files', id); if (!e0) continue;
+            const e = await encBuf(k, await decBuf(KEY, e0)); files.push({ id, iv: b64(e.iv), ct: b64(e.ct) });
+          }
+          const out = JSON.stringify({ app: 'vaulty-share', v: 1, made: new Date().toISOString(), salt: b64(salt), iter: KDF_ITER, data: { iv: b64(d.iv), ct: b64(d.ct) }, files });
+          F.familyPass = pass; F.shareSecs = Object.assign(F.shareSecs || {}, { [who]: secs }); await Store.saveNow();
+          const nm = m.name.replace(/[^A-Za-z0-9 ]+/g, '').trim().replace(/\s+/g, '-') || 'profile';
+          await shareOrDownload(new Blob([out], { type: 'application/octet-stream' }), `Vaulty-share-${nm}-${today()}.vaultyshare`);
+          pop(); toast(`Share file ready (${(out.length / 1048576).toFixed(1)} MB). Send it to your family.`, 4000);
+        } catch (e) { console.error(e); toast('Could not create the file: ' + (e.message || e)); }
+      };
+    },
+  });
+};
+
+/* ---------- receive ---------- */
+ACT.importShare = async () => {
+  const [f] = await pickFiles({ accept: '.vaultyshare,application/octet-stream,application/json,*/*', multiple: false }); if (!f) return;
+  let B; try { B = JSON.parse(await f.text()); } catch { B = null; }
+  if (!B || B.app !== 'vaulty-share') return toast(B && B.app === 'vaulty' ? 'That is a full backup. Use Settings → Restore backup for it.' : 'Not a Vaulty family share file');
+  const open = async pass => { try { const k = await deriveKey(pass, unb64(B.salt), B.iter || KDF_ITER); return { k, p: await decJSON(k, { iv: unb64(B.data.iv), ct: unb64(B.data.ct) }) }; } catch { return null; } };
+  let got = F.familyPass ? await open(F.familyPass) : null, pass = F.familyPass;
+  while (!got) {
+    pass = await askFamilyPass(false); if (!pass) return;
+    toast('Checking…', 2000); got = await open(pass); if (!got) toast('Wrong passphrase for this file');
+  }
+  const { k, p } = got;
+  const ex = F.members.find(m => m.sid === p.sid);
+  if (ex && !isRecv(ex)) return toast(`That file is ${ex.name}'s own profile on this phone. Nothing changed.`, 4000);
+  const made = B.made.slice(0, 10), names = p.sections.map(s => (SHARE_SECTIONS.find(x => x[0] === s) || [, s])[1]).join(', ');
+  if (ex) {
+    const older = ex.recv.made && B.made < ex.recv.made;
+    if (!(await confirmBox(`Update ${esc(ex.name)}'s profile?`, `${older ? '<b>This file is older than the one you already have.</b> ' : ''}File from ${fmtD(made)} with: ${esc(names)}. ${esc(ex.name)}'s shared records on this phone are replaced with the ones in this file.`, 'Update', false))) return;
+  } else if (!(await confirmBox(`Add ${esc(p.name)}'s profile?`, `Shared on ${fmtD(made)} with: ${esc(names)}. It appears as a separate profile you can switch to. When ${esc(p.name)} sends a newer file, import it to update.`, 'Add profile', false))) return;
+  toast('Importing…', 4000);
+  try {
+    /* new data: only the shared sections; anything no longer shared is removed */
+    const db = normDB(blankDB(p.name));
+    db.cats = p.db.cats || db.cats; db.subs = p.db.subs || {};
+    for (const [s, , , fields] of SHARE_SECTIONS) if (p.sections.includes(s)) for (const fl of fields) if (p.db[fl] !== undefined) db[fl] = p.db[fl];
+    const nd = normDB(db);
+    for (const x of B.files || []) { const plain = await decBuf(k, { iv: unb64(x.iv), ct: unb64(x.ct) }); await IDB.put('files', x.id, await encBuf(KEY, plain)); }
+    const recv = { made: B.made, sections: p.sections, at: new Date().toISOString(), files: (B.files || []).length > 0 };
+    let id;
+    if (ex) {
+      const keep = new Set(filesIn(nd)), others = new Set(Object.entries(F.data).filter(([i]) => i !== ex.id).flatMap(([, d]) => filesIn(d)));
+      await Store.delFiles(filesIn(F.data[ex.id]).filter(x => !keep.has(x) && !others.has(x)));
+      F.data[ex.id] = nd; ex.recv = recv; id = ex.id;
+    } else {
+      id = 'r' + uid(); F.members.push({ id, sid: p.sid, name: p.name, rel: p.rel === 'self' ? 'other' : (p.rel || 'other'), color: p.color || MEM_COLORS[F.members.length % MEM_COLORS.length], recv }); F.data[id] = nd;
+    }
+    F.familyPass = pass; await Store.saveNow(); URLS.clear && URLS.clear();
+    closeAll(); setTimeout(() => { switchMember(id); toast(ex ? `${p.name}'s profile updated` : `${p.name}'s profile added`, 3000); }, 80);
+  } catch (e) { console.error(e); toast('Import failed: ' + (e.message || e)); }
+};
+
+/* shown on Home for a profile that came from a family member's file */
+function recvBanner() {
+  const m = curMember(); if (!isRecv(m)) return '';
+  const missing = SHARE_SECTIONS.filter(x => !m.recv.sections.includes(x[0])).map(x => x[1]);
+  return `<div class="banner info" style="margin-bottom:12px">${ic('share')}<div><b>Shared by ${esc(m.name)}</b> · file from ${fmtD(m.recv.made.slice(0, 10))}<br><span class="small">${missing.length ? 'Not shared: ' + esc(missing.join(', ')) + '. ' : ''}Changes you make here are replaced when ${esc(m.name)} sends a newer file.</span>
+    <div style="margin-top:6px"><button class="link" data-a="importShare">Import newer file</button></div></div></div>`;
 }
 
 /* boot */
